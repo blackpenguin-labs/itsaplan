@@ -194,7 +194,9 @@ export async function execute(
   }
 
   if (selection && receipt && receipt.length <= RECEIPT_LIMIT) {
-    await opts.applied?.(parseReceipt(receipt, task.id ?? NaN, selection));
+    const applied = parseReceipt(receipt, task.id ?? NaN, selection);
+    if (!opts.applied) throw new Error('Selection receipt has no reporter');
+    await opts.applied(applied);
   } else if (selection && code === 0) {
     throw new Error('Missing selection receipt');
   }
