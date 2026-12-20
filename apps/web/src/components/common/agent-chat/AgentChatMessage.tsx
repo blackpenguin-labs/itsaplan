@@ -1,5 +1,6 @@
 'use client';
 
+import { describe } from '@/utils/chatSelection';
 import type { ChatMessage } from '@/hooks/useAgentChat';
 import { cn } from '@/lib/utils';
 import type { AiChatPart, AiChatToolPart } from '@/lib/api/endpoints/agentChat';
@@ -72,6 +73,16 @@ export default function AgentChatMessage({
       )}
       <Message align={isUser ? 'end' : 'start'}>
         <MessageContent>
+          {message.selection && (
+            <p className="text-xs wrap-anywhere text-muted-foreground">
+              Angefordert · {describe(message.selection)}
+            </p>
+          )}
+          {message.applied && (
+            <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
+              Vom Runner angewendet · {message.applied.model} · {message.applied.effort}
+            </p>
+          )}
           {!isUser && (
             <MessageHeader className="gap-2 text-foreground">
               <AgentTile image={agentImage} />

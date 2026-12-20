@@ -8,6 +8,7 @@ import { useAgentChat } from '@/hooks/useAgentChat';
 import { useAgentThreadMessagesQuery } from '@/services/aiAgents.service';
 import { qk } from '@/services/queryKeys';
 import { AgentChatPanel } from '@/components/common/agent-chat/AgentChatPanel';
+import { ChatSelection, useChatSelection } from '@/components/common/agent-chat/ChatSelection';
 import { AiChatThreadSkeleton } from './AiChatThreadSkeleton';
 
 // The transcript and composer for one conversation with an agent. The chat session
@@ -60,6 +61,7 @@ export function AiChatThread({
     loadThread,
     prependHistory,
   } = useAgentChat(projectKey, agent.id, agent.kind === 'external');
+  const choice = useChatSelection(agent, projectKey, threadId);
   const messagesQuery = useAgentThreadMessagesQuery(projectKey, agent.id, threadId);
   const qc = useQueryClient();
 
@@ -142,11 +144,25 @@ export function AiChatThread({
       status={status}
       activeTool={activeTool}
       pending={pending}
-      onSend={send}
+      selectionInvalid={choice.invalid}
+      onSend={(text) => {
+        // Slash commands own their turn. Never search quotes or earlier messages.
+        const commands = text.match(
+          /^(?:\/(?:projekt|hilfe|modell|effort|standard)\b[^\n]*(?:\n|$))+/i,
+        )?.[0];
+        if (commands && /^\/(?:modell|effort|standard)\b/im.test(commands))
+          choice.change(undefined);
+        send(text, commands ? undefined : choice.selection);
+      }}
       onStop={stop}
       onRemovePending={removePending}
       empty={empty}
-      composerStart={composerStart}
+      composerStart={
+        <>
+          {composerStart}
+          <ChatSelection {...choice} />
+        </>
+      }
       composerEnd={composerEnd}
       hasEarlierMessages={messagesQuery.hasNextPage}
       isLoadingEarlier={messagesQuery.isFetchingNextPage}
