@@ -3,6 +3,35 @@
 It's a Plan, a self-hosted project tracker. Bun + Turborepo monorepo: Elysia api, Next.js (SSR)
 web with shadcn/ui, better-auth, Drizzle + PostgreSQL.
 
+## Fork rules
+
+This repository is a public fork of It's a Plan (upstream: croffasia/itsaplan).
+Branch `homelab` carries this fork's changes and is the base for every pull request.
+`main` mirrors upstream; never commit to it.
+
+### Everything here is public
+
+Code, tests, fixtures, docs, commit messages, branch names, PR titles and bodies,
+review comments and screenshots are all public. Never include:
+
+- hostnames, domains, IP addresses or ports of private services;
+- user names, e-mail addresses, account, team or organisation ids, except the public repository names above;
+- tokens, keys, passwords or connection strings, real or realistic-looking;
+- local paths (`/home/...`, `~/...`, `/Users/...`, `C:\...`);
+- names, keys or links of private repositories, issue trackers, projects, boards or tickets;
+- the configuration of any installation: deployment files, runner or wrapper settings, model routing, quotas;
+- screenshots with real data. Use seeded demo data only.
+
+Use neutral placeholders such as `example.com`, `user@example.com`, `agent-a`, `model-a`.
+Check your diff and your PR text for these items before you open a pull request.
+
+### Keep the fork mergeable
+
+- Prefer small, additive changes that follow the conventions in this file, so upstream
+  releases can be merged into `homelab` with few conflicts.
+- Do not reformat or reorganise upstream code you do not need to touch.
+- Write commit messages, PR text and code comments in English.
+
 Before you change files in an app or package, read its `AGENTS.md`: `apps/api`, `apps/web`,
 `apps/worker`, `apps/bot`, `packages/auth`, `packages/db`. It overrides this file.
 
