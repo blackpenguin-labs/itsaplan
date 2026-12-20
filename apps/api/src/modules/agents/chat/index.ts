@@ -14,6 +14,7 @@ import {
   type AiAgentRow,
 } from '../core/service';
 import { runnerAuth } from '../runner-auth';
+import { requested } from './selection';
 import { homeChatGuard } from '../home-chat';
 import {
   ChatAckResponse,
@@ -29,6 +30,7 @@ import {
   homeChatMessageParams,
   runnerMessageParams,
   sendChatBody,
+  selectedChatBody,
   type AgUiEventBody,
   type ChatMessageStatus,
 } from './model';
@@ -72,7 +74,8 @@ function assertExternal(agent: AiAgentRow | null): AiAgentRow {
 async function sendChat(
   agent: AiAgentRow,
   userId: string,
-  body: { prompt: string; threadId?: string },
+  body: { prompt: string; threadId?: string; selection?: unknown },
+  selected = false,
 ) {
   assertChatEnabled(agent);
   if (!isTriggerableBy(agent, userId)) {
@@ -81,6 +84,7 @@ async function sendChat(
   const sent = await sendMessage({
     agentId: agent.id,
     userId,
+    selection: selected ? requested(agent, body.selection) : undefined,
     prompt: body.prompt,
     threadId: body.threadId,
   });
@@ -92,6 +96,24 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
   .use(authContext)
   .use(guards)
   .use(runnerAuth)
+
+  .post(
+    '/projects/:projectKey/ai-agents/:agentId/chat/selected',
+    async ({ params, project, body, user }) =>
+      sendChat(
+        await requireExternalAgent(params.agentId, project.id),
+        requireUser(user).id,
+        body,
+        true,
+      ),
+    {
+      body: selectedChatBody,
+      params: projectAgentParams,
+      permission: ['ai_agents', 'read'],
+      response: { 200: SendChatResponse, ...commonErrors, ...errors(409) },
+      detail: { summary: 'Send a chat message with an exact selection or reset' },
+    },
+  )
 
   .post(
     '/projects/:projectKey/ai-agents/:agentId/chat',
@@ -195,6 +217,19 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
   // The same for a chat held outside any project, from the home page (homeChatGuard).
   .use(homeChatGuard)
   .post(
+    '/ai-agents/:agentId/chat/selected',
+    async ({ chatAgent, body, user }) =>
+      sendChat(assertExternal(chatAgent), requireUser(user).id, body, true),
+    {
+      body: selectedChatBody,
+      params: homeAgentParams,
+      homeChat: true,
+      response: { 200: SendChatResponse, ...commonErrors, ...errors(409) },
+      detail: { summary: 'Send a chat message with an exact selection or reset' },
+    },
+  )
+
+  .post(
     '/ai-agents/:agentId/chat',
     async ({ chatAgent, body, user }) =>
       sendChat(assertExternal(chatAgent), requireUser(user).id, body),
@@ -250,18 +285,26 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
     },
   )
 
-  .post('/agent-chats/claim', async ({ agent }) => ({ message: await claimNextMessage(agent) }), {
-    runnerAgent: true,
-    response: { 200: ClaimChatResponse, ...errors(401, 403, 409) },
-    detail: {
-      summary: 'Claim the next chat message',
-      description:
-        "Take the calling agent's next chat message to answer. The call waits for one " +
-        'and returns message: null when none arrives. It is leased: report events, ' +
-        'heartbeats, or a result, otherwise it is handed out again. 409 for an agent ' +
-        'with an invocation URL, whose messages are sent to that URL.',
+  .post(
+    '/agent-chats/claim',
+    async ({ agent, request, set }) => {
+      const message = await claimNextMessage(agent, request.headers.get('x-chat-selection'));
+      if (message?.selection) set.headers['x-chat-selection'] = 'codex-v1';
+      return { message };
     },
-  })
+    {
+      runnerAgent: true,
+      response: { 200: ClaimChatResponse, ...errors(401, 403, 409) },
+      detail: {
+        summary: 'Claim the next chat message',
+        description:
+          "Take the calling agent's next chat message to answer. The call waits for one " +
+          'and returns message: null when none arrives. It is leased: report events, ' +
+          'heartbeats, or a result, otherwise it is handed out again. 409 for an agent ' +
+          'with an invocation URL, whose messages are sent to that URL.',
+      },
+    },
+  )
 
   .post(
     '/agent-chats/:messageId/events',

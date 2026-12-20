@@ -8,7 +8,8 @@ import {
 } from '@repo/db';
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { iso } from '#shared/lib';
+import { advertise, checkReceipt, parseSelection, type Selection } from './selection';
+import { HttpError, iso } from '#shared/lib';
 import { teamLockReason } from '#shared/workspace-locks';
 import { deleteContextUsage, recordContextUsage, type ContextUsage } from '../chat-usage';
 import { deleteFavorite } from '../chat-favorites';
@@ -203,6 +204,7 @@ export async function sendMessage(input: {
   userId: string;
   prompt: string;
   threadId?: string;
+  selection?: Selection;
 }): Promise<{ threadId: string; messageId: number } | null> {
   const { agentId, userId, prompt } = input;
   return db.transaction(async (tx) => {
@@ -235,13 +237,14 @@ export async function sendMessage(input: {
       .values({ threadId, agentId, role: 'user', content: prompt, status: 'success' });
     const answer = await tx
       .insert(agentChatMessage)
-      .values({ threadId, agentId, role: 'assistant' })
+      .values({ threadId, agentId, role: 'assistant', selection: input.selection })
       .returning({ id: agentChatMessage.id });
     return { threadId, messageId: answer[0].id };
   });
 }
 
 export interface ClaimedChat {
+  selection?: Selection;
   id: number;
   threadId: string;
   prompt: string;
@@ -252,6 +255,7 @@ export interface ClaimedChat {
 
 // The claim's raw row: the answer plus what the prompts are built from.
 interface ClaimedRow {
+  selection: unknown;
   id: number;
   threadId: string;
   attempts: number;
@@ -275,7 +279,8 @@ async function expireExhausted(agentId: number, chat: ChatJobs): Promise<void> {
       and(
         eq(agentChatMessage.agentId, agentId),
         inArray(agentChatMessage.status, LIVE_STATUSES),
-        sql`${agentChatMessage.attempts} >= ${chat.maxAttempts}`,
+        sql`(${agentChatMessage.attempts} >= ${chat.maxAttempts} OR
+             (${agentChatMessage.selection} IS NOT NULL AND ${agentChatMessage.attempts} > 0))`,
         sql`${agentChatMessage.nextAttemptAt} <= now()`,
       ),
     );
@@ -284,15 +289,19 @@ async function expireExhausted(agentId: number, chat: ChatJobs): Promise<void> {
 // Waits for the agent's next answer to produce and hands it over under a lease, or null
 // when none turns up in time. Waiting instead of polling is what makes an answer start
 // the moment it is sent.
-export async function claimNextMessage(agent: RunnerAgent): Promise<ClaimedChat | null> {
+export async function claimNextMessage(
+  agent: RunnerAgent,
+  protocol: string | null = null,
+): Promise<ClaimedChat | null> {
   assertRunnerDrained(agent);
+  const capable = advertise(agent, protocol);
   await touchRunner(agent.id);
   const { agentChat: chat } = await getJobSettings();
   await expireExhausted(agent.id, chat);
   const locked = await failLockedMessages(agent);
   const deadline = Date.now() + chat.claimWaitMs;
   for (;;) {
-    const message = locked ? null : await claimMessage(agent, chat);
+    const message = locked ? null : await claimMessage(agent, chat, capable);
     if (message) return message;
     if (Date.now() >= deadline) return null;
     await sleep(Math.min(chat.claimPollMs, Math.max(0, deadline - Date.now())));
@@ -324,7 +333,11 @@ async function failLockedMessages(agent: RunnerAgent): Promise<boolean> {
 // Takes the agent's next due answer, or null when it has none. Claiming clears whatever
 // a previous attempt produced: the answer is generated again from the start, and the
 // browser would otherwise read the abandoned half twice.
-async function claimMessage(agent: RunnerAgent, chat: ChatJobs): Promise<ClaimedChat | null> {
+async function claimMessage(
+  agent: RunnerAgent,
+  chat: ChatJobs,
+  capable = false,
+): Promise<ClaimedChat | null> {
   const rows = await db.transaction(async (tx) => {
     const threads = await tx.execute(sql`
       WITH live_heads AS MATERIALIZED (
@@ -338,6 +351,7 @@ async function claimMessage(agent: RunnerAgent, chat: ChatJobs): Promise<Claimed
         JOIN agent_chat_message head ON head.id = h.id
         WHERE head.next_attempt_at <= now()
           AND head.attempts < ${chat.maxAttempts}
+          AND (head.selection IS NULL OR (${capable} AND head.attempts = 0))
         ORDER BY head.next_attempt_at, head.id
       )
       SELECT t.id FROM ready_heads h
@@ -352,7 +366,7 @@ async function claimMessage(agent: RunnerAgent, chat: ChatJobs): Promise<Claimed
     if (!thread) return [];
     // Re-read the first unfinished answer after taking the thread lock: a concurrent
     // claim may have committed while the thread selection used an earlier snapshot.
-    return tx.execute(sql`
+    const claimed = await tx.execute(sql`
       UPDATE agent_chat_message m
       SET attempts = m.attempts + 1,
           status = 'streaming',
@@ -370,16 +384,29 @@ async function claimMessage(agent: RunnerAgent, chat: ChatJobs): Promise<Claimed
         AND m.status IN ('pending', 'streaming')
         AND m.next_attempt_at <= now()
         AND m.attempts < ${chat.maxAttempts}
+        AND (m.selection IS NULL OR (${capable} AND m.attempts = 0))
       RETURNING
         m.id,
         m.thread_id AS "threadId",
         m.attempts,
+        m.selection,
         (SELECT u.name FROM agent_chat_thread t JOIN "user" u ON u.id = t.user_id
            WHERE t.id = m.thread_id) AS "requesterName",
         (SELECT u.username FROM agent_chat_thread t JOIN "user" u ON u.id = t.user_id
            WHERE t.id = m.thread_id) AS "requesterUsername",
         (SELECT cli_session_id FROM agent_chat_thread t WHERE t.id = m.thread_id) AS "sessionId"
     `);
+    const row = (claimed as unknown as ClaimedRow[])[0];
+    // The selected wrapper always starts a fresh CLI. A prior CLI session would
+    // also miss this turn on the next regular message. Detach under the thread lock.
+    if (row && row.selection !== null && row.sessionId !== null) {
+      await tx
+        .update(agentChatThread)
+        .set({ cliSessionId: null })
+        .where(eq(agentChatThread.id, thread.id));
+      row.sessionId = null;
+    }
+    return claimed;
   });
   const row = (rows as unknown as ClaimedRow[])[0];
   if (!row) return null;
@@ -392,6 +419,7 @@ async function claimMessage(agent: RunnerAgent, chat: ChatJobs): Promise<Claimed
   const question = history.pop()?.content ?? '';
   return {
     id: row.id,
+    ...(row.selection !== null && { selection: parseSelection(row.selection) }),
     threadId: row.threadId,
     prompt: resumed ? question : frameChatPrompt(history, question),
     systemPrompt: resumed
@@ -424,7 +452,13 @@ export async function setThreadSession(
           db
             .select({ id: agentChatMessage.threadId })
             .from(agentChatMessage)
-            .where(and(eq(agentChatMessage.id, messageId), eq(agentChatMessage.agentId, agentId))),
+            .where(
+              and(
+                eq(agentChatMessage.id, messageId),
+                eq(agentChatMessage.agentId, agentId),
+                sql`${agentChatMessage.selection} IS NULL`,
+              ),
+            ),
         ),
       ),
     );
@@ -510,6 +544,17 @@ function liveAnswer(agentId: number, messageId: number) {
   );
 }
 
+// Member cancellation also works before claim. Only runner writes require a live lease.
+function runnerAnswer(agentId: number, messageId: number) {
+  return and(
+    liveAnswer(agentId, messageId),
+    sql`(${agentChatMessage.selection} IS NULL OR (
+      ${agentChatMessage.status} = 'streaming' AND ${agentChatMessage.attempts} = 1
+      AND ${agentChatMessage.nextAttemptAt} > now()
+    ))`,
+  );
+}
+
 // Whether the answer a runner call addressed was stopped from the chat, as opposed to
 // not being this agent's or having ended some other way.
 async function wasCanceled(agentId: number, messageId: number): Promise<boolean> {
@@ -528,13 +573,41 @@ export async function appendEvents(
   messageId: number,
   events: AgUiEventBody[],
 ): Promise<ChatAck | null> {
+  if (events.some((event) => event.type === 'CUSTOM')) {
+    const event = events[0];
+    if (events.length !== 1 || event.type !== 'CUSTOM') {
+      throw new HttpError(400, 'Send the selection receipt separately');
+    }
+    return db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(agentChatMessage)
+        .where(runnerAnswer(agentId, messageId))
+        .for('update');
+      if (!row) return null;
+      checkReceipt(row.selection, messageId, event.value);
+      const [prior] = await tx
+        .select({ id: agentChatEvent.id })
+        .from(agentChatEvent)
+        .where(
+          and(
+            eq(agentChatEvent.messageId, messageId),
+            sql`${agentChatEvent.payload}->>'type' = 'CUSTOM'`,
+          ),
+        )
+        .limit(1);
+      if (prior) throw new HttpError(400, 'Duplicate selection receipt');
+      await tx.insert(agentChatEvent).values({ messageId, payload: event });
+      return { canceled: false };
+    });
+  }
   const claimed = await db
     .update(agentChatMessage)
     .set({
       content: await limitAnswer(sql`${agentChatMessage.content} || ${textOf(events)}`),
       nextAttemptAt: await leaseUntil(),
     })
-    .where(liveAnswer(agentId, messageId))
+    .where(runnerAnswer(agentId, messageId))
     .returning({ id: agentChatMessage.id });
   if (!claimed[0]) return (await wasCanceled(agentId, messageId)) ? { canceled: true } : null;
   await db.insert(agentChatEvent).values(events.map((event) => ({ messageId, payload: event })));
@@ -553,7 +626,7 @@ export async function heartbeatMessage(
   const rows = await db
     .update(agentChatMessage)
     .set({ nextAttemptAt: await leaseUntil() })
-    .where(liveAnswer(agentId, messageId))
+    .where(runnerAnswer(agentId, messageId))
     .returning({ id: agentChatMessage.id });
   if (rows.length > 0) return { canceled: false };
   return (await wasCanceled(agentId, messageId)) ? { canceled: true } : null;
@@ -608,7 +681,17 @@ export async function finishMessage(
       lastError: result.status === 'failed' ? limitError(result.error ?? 'Answer failed') : null,
       finishedAt: new Date(),
     })
-    .where(liveAnswer(agentId, messageId))
+    .where(
+      and(
+        runnerAnswer(agentId, messageId),
+        result.status === 'success'
+          ? sql`(${agentChatMessage.selection} IS NULL OR EXISTS (
+        SELECT 1 FROM agent_chat_event WHERE message_id = ${messageId}
+          AND payload->>'type' = 'CUSTOM' AND payload->>'name' = 'selection-applied'
+      ))`
+          : undefined,
+      ),
+    )
     .returning({ id: agentChatMessage.id, threadId: agentChatMessage.threadId });
   if (rows.length > 0) {
     // Undefined is a runner that said nothing about the context — an older one, or a
