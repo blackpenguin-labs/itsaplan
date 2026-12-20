@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.1.0](https://github.com/croffasia/itsaplan/compare/v2.0.0...v2.1.0) (2026-12-20)
+
+
+### Features
+
+* dashboard widgets for cycles, people load, initiatives and text, with heights that follow their content and drawings of locked report widgets ([#1217](https://github.com/croffasia/itsaplan/issues/1217)) ([442866f](https://github.com/croffasia/itsaplan/commit/442866f06be267d7c70baa6804a9d9432ed54096))
+* discussions on issues, Docs pages and initiatives, and page version comparison ([#1228](https://github.com/croffasia/itsaplan/issues/1228)) ([13f8bac](https://github.com/croffasia/itsaplan/commit/13f8bacc991e9d3c46d4aefefe925ea28cfe865a))
+* show external agents' steps and count their model calls in AI usage ([#1219](https://github.com/croffasia/itsaplan/issues/1219)) ([8b7430a](https://github.com/croffasia/itsaplan/commit/8b7430a4c954f7c084bf49e6767600fd147c5e55))
+
+
+### Improvements
+
+* offer the three most chatted-with agents in a new chat ([#1226](https://github.com/croffasia/itsaplan/issues/1226)) ([aad4b26](https://github.com/croffasia/itsaplan/commit/aad4b26bb4070ad797b1d7403d681b103dde370f))
+* pulse the delegate avatar's border while its agent works on the issue ([#1223](https://github.com/croffasia/itsaplan/issues/1223)) ([56cf37d](https://github.com/croffasia/itsaplan/commit/56cf37d94d53c24ab1dad4d477b74b98aabf067b))
+* **web:** preview issue files and Docs pages with arrows; borderless dialogs and panels with deeper shadows ([#1225](https://github.com/croffasia/itsaplan/issues/1225)) ([a263a8f](https://github.com/croffasia/itsaplan/commit/a263a8f5f75acc5a6d79409b1d635f6d7e66b051))
+* **web:** show how to connect each MCP client with OAuth ([#1221](https://github.com/croffasia/itsaplan/issues/1221)) ([9f5d9f0](https://github.com/croffasia/itsaplan/commit/9f5d9f0b3e6ff42764e5654d8113b6124eadcea9))
+
+
+### Tests
+
+* **agent-tools:** isolate network mocks across test files ([#1237](https://github.com/croffasia/itsaplan/issues/1237)) ([7ce90e3](https://github.com/croffasia/itsaplan/commit/7ce90e38fc37a0c5d6c59c32d77e39db7b2f38b5))
+* **net:** accept IPv6 loopback in the named host test ([#1229](https://github.com/croffasia/itsaplan/issues/1229)) ([132cca2](https://github.com/croffasia/itsaplan/commit/132cca22cdfae2faa01d0d07d4acd052b98b876e))
+* **web:** cover the queue refresh after stopping an agent run ([#1234](https://github.com/croffasia/itsaplan/issues/1234)) ([a443c66](https://github.com/croffasia/itsaplan/commit/a443c66c1fa56968fcf3568988927f57b7b22c35))
+* **web:** isolate the filter bar session and browser lifecycle ([#1236](https://github.com/croffasia/itsaplan/issues/1236)) ([2c03989](https://github.com/croffasia/itsaplan/commit/2c03989fbcf2023e81dfca1df7911c9234167c76))
+* **web:** load the filter field hook after setting up JSDOM ([#1235](https://github.com/croffasia/itsaplan/issues/1235)) ([da1284c](https://github.com/croffasia/itsaplan/commit/da1284c311081c8a744e18643768c069784592b2))
+
+
+### Chores
+
+* let a hosted build turn off the check for a newer release ([#1224](https://github.com/croffasia/itsaplan/issues/1224)) ([b6356ca](https://github.com/croffasia/itsaplan/commit/b6356ca498e421dfc2cbf00694c0a6894f796233))
+
 ## [2.0.0](https://github.com/croffasia/itsaplan/compare/v1.15.0...v2.0.0) (2026-12-17)
 
 
