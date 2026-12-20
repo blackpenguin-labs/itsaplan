@@ -36,9 +36,8 @@ describe('chat selection options', () => {
     );
   });
 
-  it('offers nothing for other agents, other teams, internal agents or invocation urls', () => {
+  it('offers nothing for other agents, internal agents or invocation urls', () => {
     assert.equal(optionsFor(agent({ username: 'agent-a' })), undefined);
-    assert.equal(optionsFor(agent({ teamId: 2 })), undefined);
     assert.equal(optionsFor(agent({ kind: 'internal' } as Partial<ChatAgent>)), undefined);
     assert.equal(optionsFor(agent({ invocationUrl: 'https://agent.example.com' })), undefined);
     assert.equal(optionsFor(agent({ chatEnabled: false })), undefined);

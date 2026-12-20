@@ -16,7 +16,6 @@ export function optionsFor(agent: ChatAgent) {
     agent.kind !== 'external' ||
     agent.invocationUrl ||
     !agent.chatEnabled ||
-    agent.teamId !== catalog.teamId ||
     !Object.hasOwn(agents, agent.username)
   )
     return undefined;
