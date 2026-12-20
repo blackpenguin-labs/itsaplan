@@ -4,7 +4,12 @@ import { contextUsageBody, AgUiEvent, reportedSessionId } from '../model';
 
 export { homeAgentParams, projectAgentParams } from '../model';
 
-export { AgUiEvent, type AgUiEventBody } from '../model';
+export { AgUiEvent };
+const ChatEvent = t.Union([
+  AgUiEvent,
+  t.Object({ type: t.Literal('CUSTOM'), name: t.Literal('selection-applied'), value: t.Unknown() }),
+]);
+export type AgUiEventBody = typeof ChatEvent.static;
 
 export const chatMessageParams = t.Object({
   projectKey: t.String(),
@@ -17,10 +22,16 @@ export const runnerMessageParams = t.Object({ messageId: t.Numeric() });
 export const homeChatMessageParams = t.Object({ agentId: t.Numeric(), messageId: t.Numeric() });
 
 export const sendChatBody = t.Object({
+  selection: t.Optional(t.Never()),
   prompt: t.String({ minLength: 1, description: 'Message to send the agent.' }),
   threadId: t.Optional(
     t.String({ description: 'Thread id of an earlier message, to continue that conversation.' }),
   ),
+});
+
+export const selectedChatBody = t.Object({
+  ...sendChatBody.properties,
+  selection: t.Unknown(),
 });
 
 // What the caller needs to follow the answer: the thread it belongs to and the id of
@@ -46,7 +57,7 @@ export const chatMessageStatus = t.Union([
 export type ChatMessageStatus = typeof chatMessageStatus.static;
 
 export const ChatEventsResponse = t.Object({
-  items: t.Array(t.Object({ id: t.Number(), event: AgUiEvent })),
+  items: t.Array(t.Object({ id: t.Number(), event: ChatEvent })),
   status: chatMessageStatus,
   error: t.Nullable(t.String()),
   nextCursor: t.Nullable(t.Number()),
@@ -64,6 +75,7 @@ export const ClaimChatResponse = t.Object({
       prompt: t.String(),
       systemPrompt: t.String(),
       attempts: t.Number(),
+      selection: t.Optional(t.Unknown()),
       sessionId: t.Nullable(
         t.String({
           description:
@@ -76,7 +88,7 @@ export const ClaimChatResponse = t.Object({
 });
 
 export const chatEventsBody = t.Object({
-  events: t.Array(AgUiEvent, { minItems: 1, maxItems: 200 }),
+  events: t.Array(ChatEvent, { minItems: 1, maxItems: 200 }),
   sessionId: reportedSessionId(
     'The session the runner started for this thread, reported once so later messages ' +
       'in it resume that session instead of being sent the conversation again.',

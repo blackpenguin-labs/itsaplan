@@ -43,6 +43,7 @@ export function AgentChatPanel({
   activeTool,
   pending,
   onSend,
+  selectionInvalid,
   onStop,
   onRemovePending,
   onReset,
@@ -60,6 +61,7 @@ export function AgentChatPanel({
   activeTool: string | null;
   pending: PendingMessage[];
   onSend: (prompt: string) => void;
+  selectionInvalid?: boolean;
   onStop: () => void;
   onRemovePending: (id: string) => void;
   onReset?: () => void;
@@ -91,7 +93,7 @@ export function AgentChatPanel({
   const runnerOffline = agent.kind === 'external' && !agent.invocationUrl && !isRunnerOnline(agent);
   // Mirrors the api refusing new messages to an agent out of chat; old threads stay readable.
   const chatDisabled = !agent.chatEnabled;
-  const canSend = input.trim().length > 0 && !runnerOffline && !chatDisabled;
+  const canSend = !selectionInvalid && input.trim().length > 0 && !runnerOffline && !chatDisabled;
   const running = status !== 'ready';
   let placeholder = t('messagePlaceholder', { agent: agent.name });
   if (chatDisabled) placeholder = t('chatDisabled');
@@ -197,6 +199,7 @@ export function AgentChatPanel({
               // A menu opened from the composer renders in a portal, and its Escape
               // arrives here through the React tree: it closes that menu only.
               if (
+                (e.target as HTMLElement).tagName === 'SELECT' ||
                 !running ||
                 !matchesHotkey(e.nativeEvent, 'chat.stop') ||
                 !e.currentTarget.contains(e.target as Node)
@@ -278,7 +281,7 @@ export function AgentChatPanel({
               />
               <InputGroupAddon
                 align="block-end"
-                className="gap-1 px-2.5 pb-2"
+                className="flex-wrap gap-1 px-2.5 pb-2"
                 // The row carries a text cursor, and its own handler focuses an
                 // `input` — this group holds a textarea. A control of the row that
                 // opens a popover keeps this row as its React parent while rendering
@@ -286,7 +289,7 @@ export function AgentChatPanel({
                 // would pull the focus out of the popover and close it.
                 onClick={(e) => {
                   if (!e.currentTarget.contains(e.target as Node)) return;
-                  if ((e.target as HTMLElement).closest('button')) return;
+                  if ((e.target as HTMLElement).closest('button, select')) return;
                   e.currentTarget.parentElement?.querySelector('textarea')?.focus();
                 }}
               >

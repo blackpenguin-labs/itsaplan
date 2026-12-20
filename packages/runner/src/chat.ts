@@ -3,6 +3,7 @@ import type { ChatMessage, Client } from './client';
 import type { RunnerConfig } from './config';
 import { execute } from './execute';
 import { usableSession } from './presets';
+import { validSelection } from './selection';
 
 // The command is the same one that handles a queued run; what differs is that its output
 // is reported while it is still being written, so the person waiting in the chat reads the
@@ -27,6 +28,22 @@ export async function answer(
   message: ChatMessage,
   stop: AbortController,
 ): Promise<void> {
+  const { selection } = message;
+  if (Object.hasOwn(message, 'selection')) {
+    // A selected turn is never retried: the wrapper starts a fresh CLI exactly once.
+    if (
+      !config.selectionWrapper ||
+      message.attempts !== 1 ||
+      !Number.isSafeInteger(message.id) ||
+      !validSelection(selection)
+    ) {
+      throw new Error('Unsupported chat selection');
+    }
+    if (await client.chatHeartbeat(message.id)) {
+      stop.abort();
+      return;
+    }
+  }
   // Reported once: repeating it on every batch is a field the server has to ignore.
   let reported = message.sessionId !== null;
   const stream: AnswerStream = new AnswerStream(
@@ -47,18 +64,34 @@ export async function answer(
   const outcome = await execute(
     config,
     {
+      id: message.id,
+      selection,
       prompt: message.prompt,
       systemPrompt: message.systemPrompt,
       sessionId: message.sessionId,
       env: {
         ITSAPLAN_TRIGGER: 'chat',
+        ...(selection && { ITSAPLAN_SELECTION: JSON.stringify(selection) }),
         ITSAPLAN_SYSTEM_PROMPT: message.systemPrompt,
         ITSAPLAN_THREAD_ID: message.threadId,
         ITSAPLAN_MESSAGE_ID: String(message.id),
         ITSAPLAN_SESSION_ID: message.sessionId ?? '',
       },
     },
-    { onData: (chunk) => stream.write(chunk), signal: stop.signal },
+    {
+      onData: (chunk) => stream.write(chunk),
+      signal: stop.signal,
+      applied: async (value) => {
+        if (
+          !stop.signal.aborted &&
+          (await client.chatEvents(message.id, [
+            { type: 'CUSTOM', name: 'selection-applied', value },
+          ]))
+        ) {
+          stop.abort();
+        }
+      },
+    },
   ).finally(() => clearInterval(flushing));
   if (stop.signal.aborted) return;
   // The context size is read after the stream is closed, which is where the last line of

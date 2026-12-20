@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { streamAiAgentChat, streamAiAgentRun } from '@/lib/api/endpoints/agentChat';
 import { ApiError } from '@/lib/api/core/client';
 import type { AiChatMessage, AiChatPart, AiChatToolPart } from '@/lib/api/endpoints/agentChat';
+import type { Selection } from '@/utils/chatSelection';
 import { uuid } from '@/utils/uuid';
 import { useTranslations } from 'next-intl';
 
@@ -35,7 +36,7 @@ function updateToolPart(
 export type ChatStatus = 'ready' | 'queued' | 'streaming';
 
 // A message typed while the agent was answering, waiting for its turn.
-export type PendingMessage = { id: string; text: string };
+export type PendingMessage = { id: string; text: string; selection?: Selection };
 
 // Drives one conversation with an agent. Sends a prompt, streams the response over
 // SSE, and exposes the running transcript, the stream status, and the tool the agent
@@ -83,7 +84,7 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
   const stopRef = useRef<AbortController | null>(null);
 
   const runTurn = useCallback(
-    async (text: string) => {
+    async (text: string, selection?: Selection) => {
       if (runningRef.current) return;
       runningRef.current = true;
       setRunning(true);
@@ -97,7 +98,7 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
       const createdAt = new Date().toISOString();
       setMessages((m) => [
         ...m,
-        { id: uuid(), role: 'user', parts: [{ type: 'text', text }], createdAt },
+        { id: uuid(), role: 'user', selection, parts: [{ type: 'text', text }], createdAt },
         { id: assistantId, role: 'assistant', parts: [], createdAt },
       ]);
       setStatus(external ? 'queued' : 'streaming');
@@ -113,10 +114,17 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
         for await (const event of stream(
           projectKey,
           agentId,
-          { prompt: text, threadId: threadRef.current },
+          { prompt: text, threadId: threadRef.current, selection },
           stopper.signal,
         )) {
           switch (event.type) {
+            case 'applied':
+              setMessages((items) =>
+                items.map((msg) =>
+                  msg.id === assistantId ? { ...msg, applied: event.value } : msg,
+                ),
+              );
+              break;
             case 'text':
               // The first thing the agent produces is what says a runner took the
               // message, so the wait ends here rather than on a status of its own.
@@ -173,7 +181,12 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
         // A stop ends the stream by aborting it; that is what was asked for, not a
         // failure to report, and the queue behind it goes on.
         if (!stopper.signal.aborted) {
-          failure = err instanceof ApiError ? err.message : t('unreachable');
+          failure =
+            selection && err instanceof ApiError && err.status === 404
+              ? 'Agent oder Auswahl-Schnittstelle nicht verfügbar. Kein automatischer Wechsel.'
+              : err instanceof ApiError
+                ? err.message
+                : t('unreachable');
           setQueuePaused(true);
         }
       } finally {
@@ -188,7 +201,10 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
         const stopped = stopper.signal.aborted;
         setMessages((m) =>
           m
-            .filter((msg) => !(msg.id === assistantId && msg.parts.length === 0 && !failure))
+            .filter(
+              (msg) =>
+                !(msg.id === assistantId && msg.parts.length === 0 && !msg.applied && !failure),
+            )
             .map((msg) =>
               msg.id === assistantId
                 ? {
@@ -205,15 +221,15 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
   );
 
   const send = useCallback(
-    (prompt: string) => {
+    (prompt: string, selection?: Selection) => {
       const text = prompt.trim();
       if (!text) return;
       setQueuePaused(false);
       if (runningRef.current || pending.length > 0) {
-        setPending((queue) => [...queue, { id: uuid(), text }]);
+        setPending((queue) => [...queue, { id: uuid(), text, selection }]);
         return;
       }
-      void runTurn(text);
+      void runTurn(text, selection);
     },
     [pending, runTurn],
   );
@@ -233,7 +249,7 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
     if (queuePaused || running || runningRef.current || pending.length === 0) return;
     const [next] = pending;
     setPending((queue) => queue.filter((message) => message.id !== next.id));
-    void runTurn(next.text);
+    void runTurn(next.text, next.selection);
   }, [queuePaused, running, pending, runTurn]);
 
   // Restores a past conversation: shows its transcript and continues its thread.

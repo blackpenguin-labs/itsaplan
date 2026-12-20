@@ -3,6 +3,7 @@ import { presetOf, type RunnerConfig } from './config';
 import { tail } from './cut';
 import { presetArgv, presetPrompt, usableSession, type Preset } from './presets';
 import { resolveCommand } from './windows';
+import { parseReceipt, RECEIPT_LIMIT, type Receipt, type Selection } from './selection';
 
 // Runs one task: the command the preset builds, or the operator's own in a shell, with the
 // task on stdin and its context in the environment. Everything the agent needs beyond the
@@ -18,6 +19,9 @@ export interface Task {
   env: Record<string, string>;
   // The coding agent session to resume, for a preset that keeps them.
   sessionId?: string | null;
+  // A chat turn with a selection runs through the operator's selection wrapper.
+  id?: number;
+  selection?: Selection;
 }
 
 export interface Outcome {
@@ -94,16 +98,25 @@ function stdinText(preset: Preset | undefined, task: Task): string {
 export async function execute(
   config: RunnerConfig,
   task: Task,
-  opts: { onData?: (chunk: string) => void; signal?: AbortSignal } = {},
+  opts: {
+    onData?: (chunk: string) => void;
+    signal?: AbortSignal;
+    // Called with the selection wrapper's receipt before the outcome is returned.
+    applied?: (receipt: Receipt) => Promise<void>;
+  } = {},
 ): Promise<Outcome> {
-  const preset = presetOf(config);
+  const { selection } = task;
+  const preset = selection ? undefined : presetOf(config);
   task = { ...task, sessionId: usableSession(task.sessionId) };
   const env = childEnv(config, task);
-  const [bin, args] = spawnArgs(config, preset, task, env);
+  const [bin, args]: [string, string[]] = selection
+    ? ['python3', ['-I', config.selectionWrapper ?? '', '--chat-selection-v1']]
+    : spawnArgs(config, preset, task, env);
   // On Windows `detached` would drop the hidden console that windowsHide gives the
   // command, and every console program it starts would open a window.
   const child = spawn(bin, args, {
     cwd: config.cwd,
+    stdio: selection ? ['pipe', 'pipe', 'pipe', 'pipe'] : 'pipe',
     env,
     detached: process.platform !== 'win32',
     windowsHide: true,
@@ -114,6 +127,20 @@ export async function execute(
   // a process that outlived its parent is out of its reach and can hold stdout open for as
   // long as it runs. After a timeout or a stop on Windows, the runner therefore stops
   // reading the output shortly after the command exits.
+  // Only the wrapper owns fd 3. Neither the prompt nor the CLI's stdout is an acknowledgement.
+  let receipt = '';
+  if (selection) {
+    const fd3 = child.stdio[3] as NodeJS.ReadableStream;
+    fd3.setEncoding('utf8');
+    fd3
+      .on('data', (chunk: string) => {
+        if (receipt.length <= RECEIPT_LIMIT) receipt += chunk.slice(0, RECEIPT_LIMIT + 1);
+      })
+      .on('error', () => {
+        receipt = 'invalid';
+      });
+  }
+
   const stopReading = () => {
     setTimeout(() => {
       child.stdout.destroy();
@@ -164,6 +191,14 @@ export async function execute(
   } finally {
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', kill);
+  }
+
+  if (selection && receipt && receipt.length <= RECEIPT_LIMIT) {
+    const applied = parseReceipt(receipt, task.id ?? NaN, selection);
+    if (!opts.applied) throw new Error('Selection receipt has no reporter');
+    await opts.applied(applied);
+  } else if (selection && code === 0) {
+    throw new Error('Missing selection receipt');
   }
 
   if (code === 0) return { status: 'success' };

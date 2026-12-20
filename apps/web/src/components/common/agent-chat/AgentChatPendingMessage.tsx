@@ -1,6 +1,7 @@
 'use client';
 
 import { X } from 'lucide-react';
+import { describe } from '@/utils/chatSelection';
 import type { PendingMessage } from '@/hooks/useAgentChat';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,11 @@ export default function AgentChatPendingMessage({
     >
       <Message align="end">
         <MessageContent>
+          {message.selection && (
+            <p className="text-xs wrap-anywhere text-muted-foreground">
+              Angefordert · {describe(message.selection)}
+            </p>
+          )}
           <Bubble variant="muted" className="gap-2 opacity-60">
             <BubbleContent>
               <span className="whitespace-pre-wrap" dir="auto">

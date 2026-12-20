@@ -1765,6 +1765,13 @@
       "when": 1797520206967,
       "tag": "0251_home_dashboards",
       "breakpoints": true
+    },
+    {
+      "idx": 252,
+      "version": "7",
+      "when": 1797798980162,
+      "tag": "0252_chat_selection",
+      "breakpoints": true
     }
   ]
 }

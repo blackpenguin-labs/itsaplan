@@ -1046,6 +1046,7 @@ export const agentChatMessage = pgTable(
       .notNull()
       .references(() => aiAgent.id, { onDelete: 'cascade' }),
     role: text('role').notNull(),
+    selection: jsonb('selection'),
     // The turn's text: what the member wrote, or what the agent has said so far. It is
     // appended to as text events arrive, so the transcript reads correctly mid-answer.
     content: text('content').notNull().default(''),

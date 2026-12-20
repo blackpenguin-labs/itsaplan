@@ -1,5 +1,6 @@
 import type { AgUiEvent, ContextUsage } from './agui';
 import type { RunnerConfig } from './config';
+import { SELECTION_PROTOCOL, type Receipt, type Selection } from './selection';
 
 // The agent's API key is the whole authorization: it identifies the agent, and the server
 // only ever hands back that agent's work.
@@ -29,7 +30,13 @@ export interface ChatMessage {
   prompt: string;
   systemPrompt: string;
   sessionId: string | null;
+  // Absent from an older server.
+  attempts?: number;
+  // Only sent to a runner that advertised the selection protocol on the claim.
+  selection?: Selection;
 }
+
+export type ChatEvent = AgUiEvent | { type: 'CUSTOM'; name: 'selection-applied'; value: Receipt };
 
 // None of these calls does real work on the server, so a request that hangs is a dead
 // connection. Without a deadline it would never settle and the runner would stop polling.
@@ -62,6 +69,8 @@ export class Client {
       method: 'POST',
       headers: {
         'x-api-key': this.config.apiKey,
+        ...(path === '/agent-chats/claim' &&
+          this.config.selectionWrapper && { 'x-chat-selection': SELECTION_PROTOCOL }),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -126,13 +135,18 @@ export class Client {
   async claimChat(): Promise<ChatMessage | null> {
     const res = await this.post('/agent-chats/claim', undefined, CHAT_CLAIM_TIMEOUT_MS);
     const body = (await res.json()) as { message: ChatMessage | null };
+    // The server confirms the protocol exactly when it hands over a selection.
+    const expected = Object.hasOwn(body.message ?? {}, 'selection') ? SELECTION_PROTOCOL : null;
+    if (res.headers.get('x-chat-selection') !== expected) {
+      throw new Error('Incomplete chat selection');
+    }
     return body.message;
   }
 
   // `sessionId` binds the thread to that session for every later message in it. True
   // when the member stopped the answer: the server has no connection to this machine, so
   // the stop is returned on the calls the runner already makes.
-  async chatEvents(messageId: number, events: AgUiEvent[], sessionId?: string): Promise<boolean> {
+  async chatEvents(messageId: number, events: ChatEvent[], sessionId?: string): Promise<boolean> {
     const res = await this.post(`/agent-chats/${messageId}/events`, {
       events,
       ...(sessionId && { sessionId }),

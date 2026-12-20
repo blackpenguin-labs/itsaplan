@@ -38,7 +38,9 @@ function readTab(chatKey: string): unknown {
 export function readStoredChat(projectKey: string | null): StoredChat | null {
   const key = projectKey ?? HOME;
   try {
-    const stored = readKey(PREFIX + key) ?? readTab(key);
+    // Reload this tab's conversation even if another tab wrote the device default.
+    const tab = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(PREFIX + key);
+    const stored = tab ? JSON.parse(tab) : (readKey(PREFIX + key) ?? readTab(key));
     return isStored(stored) ? stored : null;
   } catch {
     return null;
@@ -49,6 +51,9 @@ export function writeStoredChat(projectKey: string | null, chat: StoredChat) {
   const key = projectKey ?? HOME;
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(chat));
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(PREFIX + key, JSON.stringify(chat));
+    }
     localStorage.removeItem(TABS_PREFIX + key);
   } catch {
     // Storage unavailable (private mode / quota); the chat still works on this page.
@@ -59,6 +64,9 @@ export function forgetStoredChat(projectKey: string | null, threadId: string) {
   if (readStoredChat(projectKey)?.threadId !== threadId) return;
   const key = projectKey ?? HOME;
   try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(PREFIX + key);
+    const stored = readKey(PREFIX + key);
+    if (isStored(stored) && stored.threadId !== threadId) return;
     localStorage.removeItem(PREFIX + key);
     localStorage.removeItem(TABS_PREFIX + key);
   } catch {
@@ -70,6 +78,12 @@ export function clearStoredChats() {
   try {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(PREFIX) || key.startsWith(TABS_PREFIX)) localStorage.removeItem(key);
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith(PREFIX) || key.startsWith('chatSelection:'))
+          sessionStorage.removeItem(key);
+      }
     }
   } catch {
     // Storage unavailable: there is nothing stored to clear.

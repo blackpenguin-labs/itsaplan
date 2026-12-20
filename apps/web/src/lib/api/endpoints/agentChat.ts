@@ -1,4 +1,5 @@
 import { API_URL, apiFailure, request } from '@/lib/api/core/client';
+import { confirmed, type Applied, type Selection } from '@/utils/chatSelection';
 import type { AgentRunEvent } from '@/lib/api/endpoints/agents';
 
 // The frames of one SSE connection: separated by a blank line, each carrying a single
@@ -31,6 +32,8 @@ async function* readSseFrames(res: Response): AsyncGenerator<{ id: number | null
 // (https://docs.ag-ui.com). Only the ones the chat renders are named; the rest of the
 // protocol passes through and is ignored here.
 interface AgUiEvent {
+  name?: string;
+  value?: unknown;
   type: string;
   delta?: string;
   content?: string;
@@ -106,14 +109,18 @@ export async function* streamAiAgentRun(
 export async function* streamAiAgentChat(
   projectKey: string | null,
   agentId: number,
-  input: { prompt: string; threadId?: string | null },
+  input: { prompt: string; threadId?: string | null; selection?: Selection },
   signal?: AbortSignal,
-): AsyncGenerator<AgentRunEvent> {
-  const body = input.threadId
-    ? { prompt: input.prompt, threadId: input.threadId }
-    : { prompt: input.prompt };
+): AsyncGenerator<AgentRunEvent | { type: 'applied'; value: Applied }> {
+  const { selection } = input;
+  const body = {
+    prompt: input.prompt,
+    ...(input.threadId && { threadId: input.threadId }),
+    ...(selection && { selection }),
+  };
+  // An old API must reject the route, never strip a new field and start its default.
   const sent = await request<{ threadId: string; messageId: number }>(
-    `${chatBase(projectKey)}/${agentId}/chat`,
+    `${chatBase(projectKey)}/${agentId}/chat${selection ? '/selected' : ''}`,
     { method: 'POST', body: JSON.stringify(body) },
   );
   const chat = `${chatBase(projectKey)}/${agentId}/chat/${sent.messageId}`;
@@ -128,6 +135,7 @@ export async function* streamAiAgentChat(
   if (signal?.aborted) cancel();
   else signal?.addEventListener('abort', cancel, { once: true });
   const base = `${API_URL}${chat}/stream`;
+  let applied = false;
   let after = 0;
   // The answer always ends on a terminal event, so a stream that closed without one was
   // cut: pick it up again from the last event already shown.
@@ -138,6 +146,16 @@ export async function* streamAiAgentChat(
       for await (const frame of readSseFrames(res)) {
         after = frame.id ?? after;
         const event = JSON.parse(frame.data) as AgUiEvent;
+        if (selection && event.type === 'CUSTOM' && event.name === 'selection-applied') {
+          const value = confirmed(event.value, selection, sent.messageId);
+          if (!value || applied) {
+            yield { type: 'error', message: 'Runner bestätigt die angeforderte Auswahl nicht.' };
+            return;
+          }
+          applied = true;
+          yield { type: 'applied', value };
+          continue;
+        }
         if (event.type === 'RUN_FINISHED') {
           ended = true;
           break;
@@ -145,6 +163,7 @@ export async function* streamAiAgentChat(
         if (event.type === 'RUN_ERROR') {
           ended = true;
           yield { type: 'error', message: event.message ?? 'The agent stopped answering' };
+          if (selection) return;
           break;
         }
         const mapped = toRunEvent(event);
@@ -154,6 +173,10 @@ export async function* streamAiAgentChat(
       if (signal?.aborted || attempt === CHAT_STREAM_RETRIES) throw err;
     }
     if (ended) break;
+  }
+  if (selection && !applied) {
+    yield { type: 'error', message: 'Runner-Bestätigung für Modell und Effort fehlt.' };
+    return;
   }
   yield { type: 'done', threadId: sent.threadId };
 }
@@ -218,6 +241,8 @@ export type AiChatPart = { type: 'text'; text: string } | AiChatToolPart;
 // One restored message of a chat thread's transcript. `stopped` marks an answer the
 // member ended part-way: what the agent had written by then is all there is.
 export interface AiChatMessage {
+  selection?: Selection;
+  applied?: Applied;
   id: string;
   role: 'user' | 'assistant';
   parts: AiChatPart[];
