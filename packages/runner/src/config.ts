@@ -35,6 +35,9 @@ export interface RunnerConfig {
   // The agent's signing secret, which proves a request on that port came from the
   // instance. Required with `listen`.
   signingSecret?: string;
+  // An absolute path to the operator's Python wrapper that runs a chat turn with the model
+  // and effort the member picked. Only for an agent that polls with a command.
+  selectionWrapper?: string;
   // How long one task may take before it is killed and reported as failed.
   timeoutMs: number;
   // How the output of a queued run or chat answer is read. 'text' takes whatever
@@ -209,6 +212,10 @@ function configFrom(fields: Fields, name: string, extraArgs: string[]): RunnerCo
   const agent = agentFrom(fields.agent);
   const command = textOf(fields.command);
   const listen = portFrom(fields.listen);
+  const selectionWrapper = textOf(fields.selectionWrapper);
+  if (selectionWrapper && (!selectionWrapper.startsWith('/') || listen !== undefined || !command)) {
+    throw new Error('selectionWrapper requires an absolute Python entry point and command polling');
+  }
   const signingSecret = textOf(fields.signingSecret);
   if (listen !== undefined && !signingSecret) {
     throw new Error('signingSecret is required with listen — copy it from the agent settings');
@@ -224,6 +231,7 @@ function configFrom(fields: Fields, name: string, extraArgs: string[]): RunnerCo
     apiKey: required(fields.apiKey, 'apiKey'),
     agent,
     command,
+    selectionWrapper,
     args: [...argsFrom(fields.args), ...extraArgs],
     // Windows sets no HOME.
     cwd: textOf(fields.cwd)?.replace(/^~(?=$|[\\/])/, homedir()),
