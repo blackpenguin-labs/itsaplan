@@ -17,6 +17,7 @@ export default function AgentChatPendingMessage({
   onRemove: (id: string) => void;
 }) {
   const t = useTranslations('common.agentChat');
+  const tSelection = useTranslations('aiChat.selection');
 
   return (
     <MessageScrollerItem
@@ -27,7 +28,9 @@ export default function AgentChatPendingMessage({
         <MessageContent>
           {message.selection && (
             <p className="text-xs wrap-anywhere text-muted-foreground">
-              Angefordert · {describe(message.selection)}
+              {t('selectionRequested', {
+                selection: describe(message.selection, tSelection('agentDefault')),
+              })}
             </p>
           )}
           <Bubble variant="muted" className="gap-2 opacity-60">

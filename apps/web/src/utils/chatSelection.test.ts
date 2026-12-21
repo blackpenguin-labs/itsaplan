@@ -86,6 +86,7 @@ describe('chat selection receipt', () => {
   });
 
   it('describes the request', () => {
-    assert.equal(describeSelection(exact), 'gpt-6.2-sol · high');
+    assert.equal(describeSelection(exact, 'Agent default'), 'gpt-6.2-sol · high');
+    assert.equal(describeSelection(reset, 'Agent default'), 'Agent default');
   });
 });

@@ -25,6 +25,16 @@
   "earlier": "Anteriores",
   "addFavorite": "Adicionar aos favoritos",
   "removeFavorite": "Remover dos favoritos",
+  "selection": {
+    "model": "Modelo",
+    "noPreference": "Sem preferência",
+    "agentDefault": "Padrão do agente",
+    "effort": "Esforço",
+    "invalid": "Verificar seleção",
+    "invalidHint": "O modelo ou o nível de esforço selecionado está indisponível. Escolha novamente.",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {Baixo} medium {Médio} high {Alto} other {{level}}}"
+  },
   "noModel": "Nenhum modelo definido",
   "copySession": "Copiar id da sessão",
   "sessionLabel": "Id local da sessão",

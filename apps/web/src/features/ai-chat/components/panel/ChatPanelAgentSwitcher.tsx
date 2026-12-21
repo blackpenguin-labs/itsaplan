@@ -3,6 +3,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ChatAgent } from '@/lib/api/endpoints/agents';
+import { cn } from '@/lib/utils';
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { InputGroupButton } from '@/components/ui/input-group';
 import AgentIcon from '@/components/common/agent-chat/AgentIcon';
@@ -16,12 +17,14 @@ export function ChatPanelAgentSwitcher({
   providerLabel,
   disabled,
   onSelect,
+  compact,
 }: {
   agents: ChatAgent[];
   selected: ChatAgent;
   providerLabel: (key: string) => string;
   disabled: boolean;
   onSelect: (agentId: number) => void;
+  compact: boolean;
 }) {
   const t = useTranslations('aiChat');
 
@@ -32,11 +35,15 @@ export function ChatPanelAgentSwitcher({
           type="button"
           variant="ghost"
           size="xs"
-          className="max-w-44 rounded-md text-muted-foreground hover:text-foreground"
-          title={t('agents')}
+          className={cn(
+            'max-w-44 min-w-24 shrink rounded-md text-muted-foreground hover:text-foreground',
+            compact && '@max-sm:min-w-0 @max-sm:shrink-0 @max-sm:has-[>svg]:px-1',
+          )}
+          aria-label={compact ? selected.name : undefined}
+          title={compact ? selected.name : t('agents')}
         >
           <AgentIcon image={selected.image} className="size-3.5 shrink-0" />
-          <span className="truncate">{selected.name}</span>
+          <span className={cn('truncate', compact && '@max-sm:hidden')}>{selected.name}</span>
           <ChevronDown className="shrink-0 opacity-60" />
         </InputGroupButton>
       </DropdownMenuTrigger>

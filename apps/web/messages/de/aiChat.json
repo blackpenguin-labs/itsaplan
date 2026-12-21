@@ -25,6 +25,16 @@
   "earlier": "Früher",
   "addFavorite": "Zu Favoriten hinzufügen",
   "removeFavorite": "Aus Favoriten entfernen",
+  "selection": {
+    "model": "Modell",
+    "noPreference": "Ohne Vorgabe",
+    "agentDefault": "Agentenstandard",
+    "effort": "Aufwand",
+    "invalid": "Auswahl prüfen",
+    "invalidHint": "Das gewählte Modell oder die Aufwandsstufe ist nicht verfügbar. Bitte neu auswählen.",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {Niedrig} medium {Mittel} high {Hoch} other {{level}}}"
+  },
   "noModel": "Kein Modell festgelegt",
   "copySession": "Sitzungs-ID kopieren",
   "sessionLabel": "Lokale Sitzungs-ID",

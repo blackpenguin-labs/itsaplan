@@ -25,6 +25,16 @@
   "earlier": "更早",
   "addFavorite": "加入收藏",
   "removeFavorite": "取消收藏",
+  "selection": {
+    "model": "模型",
+    "noPreference": "无偏好",
+    "agentDefault": "智能体默认设置",
+    "effort": "推理强度",
+    "invalid": "检查选择",
+    "invalidHint": "所选模型或推理强度不可用，请重新选择。",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {低} medium {中} high {高} other {{level}}}"
+  },
   "noModel": "未设置模型",
   "copySession": "复制会话 ID",
   "sessionLabel": "本地会话 ID",

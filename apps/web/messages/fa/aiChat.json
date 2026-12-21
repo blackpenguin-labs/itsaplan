@@ -25,6 +25,16 @@
   "earlier": "قدیمی‌تر",
   "addFavorite": "افزودن به موردعلاقه‌ها",
   "removeFavorite": "حذف از موردعلاقه‌ها",
+  "selection": {
+    "model": "مدل",
+    "noPreference": "بدون ترجیح",
+    "agentDefault": "پیش‌فرض عامل",
+    "effort": "میزان تلاش",
+    "invalid": "بررسی انتخاب",
+    "invalidHint": "مدل یا سطح تلاش انتخاب‌شده در دسترس نیست. دوباره انتخاب کنید.",
+    "exact": "⁦{model}⁩ · {effort}",
+    "level": "{level, select, low {کم} medium {متوسط} high {زیاد} other {{level}}}"
+  },
   "noModel": "مدلی تنظیم نشده",
   "copySession": "کپی شناسه نشست",
   "sessionLabel": "شناسه نشست محلی",

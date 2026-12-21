@@ -57,8 +57,8 @@ export function confirmed(value: unknown, request: Selection, messageId: number)
   return { model: ack.model, effort: ack.effort };
 }
 
-export function describe(request: Selection) {
+export function describe(request: Selection, agentDefault: string) {
   return request.mode === 'reset'
-    ? 'Agentenstandard'
+    ? agentDefault
     : `${request.model.replace('{effort}', request.effort)} · ${request.effort}`;
 }

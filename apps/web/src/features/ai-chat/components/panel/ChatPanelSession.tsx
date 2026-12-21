@@ -4,11 +4,9 @@ import { useCallback } from 'react';
 import { MessageSquareOff } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ChatAgent } from '@/lib/api/endpoints/agents';
-import { AgentContextSize } from '@/components/common/agent-chat/AgentContextSize';
 import { InputGroupButton } from '@/components/ui/input-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { AiChatSessionBadge } from '../shared/AiChatSessionBadge';
 import { AiChatThread } from '../shared/AiChatThread';
 import { ChatPanelAgentSwitcher } from './ChatPanelAgentSwitcher';
 import { ChatPanelNewChat } from './ChatPanelNewChat';
@@ -82,41 +80,36 @@ export function ChatPanelSession({
             onSelect={(agentId) => onSelectAgent(session, agentId)}
           />
         }
-        composerStart={
-          <>
-            <ChatPanelAgentSwitcher
-              agents={agents}
-              selected={agent}
-              providerLabel={providerLabel}
-              disabled={session.running}
-              onSelect={(agentId) => onSelectAgent(session, agentId)}
-            />
-            {!keepsHistory && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <InputGroupButton
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className="rounded-md text-muted-foreground"
-                  >
-                    <MessageSquareOff />
-                    <span className="sr-only">{t('noHistory')}</span>
-                  </InputGroupButton>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-56">{t('noHistory')}</TooltipContent>
-              </Tooltip>
-            )}
-            {thread?.cliSessionId && <AiChatSessionBadge sessionId={thread.cliSessionId} />}
-          </>
-        }
-        composerEnd={
-          thread?.contextTokens !== undefined && (
-            <span className="px-1.5">
-              <AgentContextSize tokens={thread.contextTokens} withUnit />
-            </span>
+        agentSwitcher={(compact) => (
+          <ChatPanelAgentSwitcher
+            agents={agents}
+            selected={agent}
+            providerLabel={providerLabel}
+            disabled={session.running}
+            onSelect={(agentId) => onSelectAgent(session, agentId)}
+            compact={compact}
+          />
+        )}
+        composerStatus={
+          !keepsHistory && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <InputGroupButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="rounded-md text-muted-foreground"
+                >
+                  <MessageSquareOff />
+                  <span className="sr-only">{t('noHistory')}</span>
+                </InputGroupButton>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-56">{t('noHistory')}</TooltipContent>
+            </Tooltip>
           )
         }
+        cliSessionId={thread?.cliSessionId}
+        contextTokens={thread?.contextTokens}
       />
     </div>
   );

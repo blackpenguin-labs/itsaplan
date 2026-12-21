@@ -8,11 +8,11 @@
   "models": {
     "gpt-6.3-astra": {
       "efforts": ["low", "medium", "high"],
-      "label": "Codex: GPT-6.3 Astra"
+      "label": "GPT-6.3 Astra"
     },
     "gpt-6.2-sol": {
       "efforts": ["low", "medium", "high"],
-      "label": "Codex: GPT-6.2 Sol"
+      "label": "GPT-6.2 Sol"
     }
   },
   "version": 1

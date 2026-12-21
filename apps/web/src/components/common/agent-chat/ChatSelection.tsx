@@ -1,54 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import type { ChatAgent } from '@/lib/api/endpoints/agents';
-import { optionsFor, validSelection, type Selection } from '@/utils/chatSelection';
-
-function restore(key: string | null, agent: string): Selection | 'invalid' | undefined {
-  if (!key || typeof window === 'undefined') return;
-  let raw;
-  try {
-    raw = sessionStorage.getItem(key);
-  } catch {
-    return;
-  }
-  if (!raw) return;
-  try {
-    const saved: unknown = JSON.parse(raw);
-    if (validSelection(saved, agent)) return saved;
-  } catch {
-    // A broken selection must not silently turn into a standard run.
-  }
-  return 'invalid';
-}
-
-// ChatPanelSession mounts a separate thread per session and remounts on agent change.
-// The first POST gives a new chat its permanent key without changing the draft.
-export function useChatSelection(agent: ChatAgent, project: string | null, thread: string | null) {
-  const options = optionsFor(agent);
-  const key =
-    options && thread
-      ? 'chatSelection:' + JSON.stringify([project, agent.teamId, agent.id, agent.username, thread])
-      : null;
-  const [choice, change] = useState(() => restore(key, agent.username));
-  useEffect(() => {
-    if (!key || choice === 'invalid') return;
-    try {
-      if (choice) sessionStorage.setItem(key, JSON.stringify(choice));
-      else sessionStorage.removeItem(key);
-    } catch {
-      // As with the upstream chat, storage is optional.
-    }
-  }, [key, choice]);
-
-  const invalid =
-    !!options && (choice === 'invalid' || (!!choice && !validSelection(choice, agent.username)));
-  const selection = options && !invalid && choice !== 'invalid' ? choice : undefined;
-  return { options, selection, invalid, change, username: agent.username };
-}
-
-const control =
-  'h-9 min-w-0 max-w-full cursor-pointer rounded-md border bg-background px-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring';
+import { useId } from 'react';
+import { Check, ChevronDown, CircleAlert } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { InputGroupButton } from '@/components/ui/input-group';
+import { cn } from '@/lib/utils';
+import type { useChatSelection } from './useChatSelection';
 
 export function ChatSelection({
   options,
@@ -56,59 +22,125 @@ export function ChatSelection({
   invalid,
   change,
   username,
-}: ReturnType<typeof useChatSelection>) {
+  compact,
+}: ReturnType<typeof useChatSelection> & { compact: boolean }) {
+  const t = useTranslations('aiChat.selection');
+  const errorId = useId();
   if (!options) return null;
-  const exact = selection?.mode === 'exact' ? selection : null;
-  const model = options.find((m) => m.id === exact?.model);
+
+  const exact = selection?.mode === 'exact' ? selection : undefined;
+  const model = options.find((option) => option.id === exact?.model);
+  const effort = exact && t('level', { level: exact.effort });
+  const base = { version: 1, agent: username } as const;
+  const modelItems = [
+    { label: t('noPreference'), choice: undefined },
+    { label: t('agentDefault'), choice: { ...base, mode: 'reset' } as const },
+    ...options.map(({ id, label, efforts }) => ({
+      label,
+      choice: {
+        ...base,
+        mode: 'exact' as const,
+        model: id,
+        effort: efforts.includes('high') ? 'high' : efforts[0],
+      },
+    })),
+  ];
+  let label = t('model');
+  if (invalid) label = t('invalid');
+  else if (selection?.mode === 'reset') label = t('agentDefault');
+  else if (model && effort) label = t('exact', { model: model.label, effort });
+
   return (
-    <>
-      <select
-        aria-label="Modell"
-        className={control + ' w-44'}
-        value={invalid ? 'invalid' : (exact?.model ?? selection?.mode ?? '')}
-        onChange={(event) => {
-          const id = event.target.value;
-          if (!id) return change(undefined);
-          const base = { version: 1, agent: username } as const;
-          if (id === 'reset') return change({ ...base, mode: 'reset' });
-          const next = options.find((m) => m.id === id);
-          if (!next) return change('invalid');
-          const effort = next.efforts.includes('high') ? 'high' : next.efforts[0];
-          change({ ...base, mode: 'exact', model: id, effort });
-        }}
-      >
-        {invalid && (
-          <option value="invalid" disabled>
-            Auswahl prüfen
-          </option>
-        )}
-        <option value="">Ohne Vorgabe</option>
-        <option value="reset">Agentenstandard</option>
-        {options.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.label}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Effort"
-        className={control + ' w-20 disabled:opacity-70'}
-        disabled={!model}
-        value={exact?.effort ?? ''}
-        onChange={(event) => {
-          if (exact) change({ ...exact, effort: event.target.value });
-        }}
-      >
-        {!model && <option value="">Effort</option>}
-        {model?.efforts.map((level) => (
-          <option key={level}>{level}</option>
-        ))}
-      </select>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <InputGroupButton
+          type="button"
+          variant="ghost"
+          size="xs"
+          className={cn(
+            'max-w-44 shrink rounded-md text-muted-foreground hover:text-foreground',
+            !effort && 'min-w-0',
+            compact && '@max-sm:has-[>svg]:px-1',
+            compact && model && effort && '@max-sm:min-w-min @max-sm:flex-1',
+            invalid && 'text-destructive hover:text-destructive',
+          )}
+          title={invalid ? t('invalidHint') : label}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? errorId : undefined}
+        >
+          {invalid && <CircleAlert aria-hidden="true" className="shrink-0" />}
+          {model && effort ? (
+            <span
+              className={cn(
+                'grid grid-cols-[minmax(0,1fr)_auto] text-start',
+                compact && '@max-sm:grid-cols-[minmax(6ch,1fr)_auto]',
+              )}
+            >
+              <span className="truncate" dir="ltr">
+                {model.label}
+              </span>
+              <span className="shrink-0 whitespace-pre">
+                {' · '}
+                {effort}
+              </span>
+            </span>
+          ) : (
+            <span className="truncate">{label}</span>
+          )}
+          <ChevronDown className="shrink-0 opacity-60" />
+        </InputGroupButton>
+      </DropdownMenuTrigger>
       {invalid && (
-        <span role="alert" className="w-full text-xs text-destructive">
-          Modell oder Effort nicht mehr verfügbar. Bitte neu auswählen.
+        <span id={errorId} role="alert" className="sr-only">
+          {t('invalidHint')}
         </span>
       )}
-    </>
+      <DropdownMenuContent align="start" className="w-64">
+        {invalid && (
+          <DropdownMenuLabel className="text-destructive">{t('invalidHint')}</DropdownMenuLabel>
+        )}
+        <DropdownMenuGroup aria-label={t('model')}>
+          <DropdownMenuLabel>{t('model')}</DropdownMenuLabel>
+          {modelItems.map(({ label, choice }) => {
+            const id = choice?.mode === 'exact' ? choice.model : choice?.mode;
+            const checked = !invalid && id === (exact?.model ?? selection?.mode);
+            return (
+              <DropdownMenuItem
+                key={id ?? 'none'}
+                role="menuitemradio"
+                aria-checked={checked}
+                onSelect={() => {
+                  if (!checked) change(choice);
+                }}
+              >
+                <span className="min-w-0 flex-1 truncate" title={label}>
+                  {label}
+                </span>
+                {checked && <Check />}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuGroup>
+        {model && exact && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup aria-label={t('effort')}>
+              <DropdownMenuLabel>{t('effort')}</DropdownMenuLabel>
+              {model.efforts.map((level) => (
+                <DropdownMenuItem
+                  key={level}
+                  role="menuitemradio"
+                  aria-checked={level === exact.effort}
+                  onSelect={() => change({ ...exact, effort: level })}
+                >
+                  <span className="flex-1">{t('level', { level })}</span>
+                  {level === exact.effort && <Check />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

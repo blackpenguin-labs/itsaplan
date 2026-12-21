@@ -25,6 +25,16 @@
   "earlier": "Раньше",
   "addFavorite": "Добавить в избранное",
   "removeFavorite": "Убрать из избранного",
+  "selection": {
+    "model": "Модель",
+    "noPreference": "Без предпочтений",
+    "agentDefault": "По умолчанию для агента",
+    "effort": "Усилие",
+    "invalid": "Проверьте выбор",
+    "invalidHint": "Выбранная модель или уровень усилия недоступны. Сделайте выбор заново.",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {Низкое} medium {Среднее} high {Высокое} other {{level}}}"
+  },
   "noModel": "Модель не задана",
   "copySession": "Скопировать идентификатор сессии",
   "sessionLabel": "Идентификатор локальной сессии",

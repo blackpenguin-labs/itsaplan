@@ -49,6 +49,7 @@ export default function AgentChatMessage({
   statusLabel: string | null;
 }) {
   const t = useTranslations('common.agentChat');
+  const tSelection = useTranslations('aiChat.selection');
   const isUser = message.role === 'user';
   const blocks = blocksOf(message.parts);
   const time = (
@@ -75,12 +76,14 @@ export default function AgentChatMessage({
         <MessageContent>
           {message.selection && (
             <p className="text-xs wrap-anywhere text-muted-foreground">
-              Angefordert · {describe(message.selection)}
+              {t('selectionRequested', {
+                selection: describe(message.selection, tSelection('agentDefault')),
+              })}
             </p>
           )}
           {message.applied && (
             <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
-              Vom Runner angewendet · {message.applied.model} · {message.applied.effort}
+              {t('selectionApplied', message.applied)}
             </p>
           )}
           {!isUser && (
