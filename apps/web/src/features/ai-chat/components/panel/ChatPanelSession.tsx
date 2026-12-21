@@ -82,15 +82,17 @@ export function ChatPanelSession({
             onSelect={(agentId) => onSelectAgent(session, agentId)}
           />
         }
-        composerStart={
+        agentSwitcher={
+          <ChatPanelAgentSwitcher
+            agents={agents}
+            selected={agent}
+            providerLabel={providerLabel}
+            disabled={session.running}
+            onSelect={(agentId) => onSelectAgent(session, agentId)}
+          />
+        }
+        composerStatus={
           <>
-            <ChatPanelAgentSwitcher
-              agents={agents}
-              selected={agent}
-              providerLabel={providerLabel}
-              disabled={session.running}
-              onSelect={(agentId) => onSelectAgent(session, agentId)}
-            />
             {!keepsHistory && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -112,7 +114,7 @@ export function ChatPanelSession({
         }
         composerEnd={
           thread?.contextTokens !== undefined && (
-            <span className="px-1.5">
+            <span className="px-0.5 @sm:px-1.5">
               <AgentContextSize tokens={thread.contextTokens} withUnit />
             </span>
           )

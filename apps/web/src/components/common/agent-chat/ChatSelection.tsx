@@ -29,6 +29,7 @@ export function ChatSelection({
 
   const exact = selection?.mode === 'exact' ? selection : undefined;
   const model = options.find((option) => option.id === exact?.model);
+  const effort = exact && t('level', { level: exact.effort });
   const base = { version: 1, agent: username } as const;
   const modelItems = [
     { label: t('noPreference'), choice: undefined },
@@ -46,8 +47,7 @@ export function ChatSelection({
   let label = t('model');
   if (invalid) label = t('invalid');
   else if (selection?.mode === 'reset') label = t('agentDefault');
-  else if (model && exact)
-    label = t('exact', { model: model.label, effort: t('level', { level: exact.effort }) });
+  else if (model && effort) label = t('exact', { model: model.label, effort });
 
   return (
     <DropdownMenu>
@@ -57,7 +57,8 @@ export function ChatSelection({
           variant="ghost"
           size="xs"
           className={cn(
-            'max-w-44 rounded-md text-muted-foreground hover:text-foreground',
+            'max-w-44 shrink rounded-md text-muted-foreground hover:text-foreground',
+            !effort && 'min-w-0',
             invalid && 'text-destructive hover:text-destructive',
           )}
           title={invalid ? t('invalidHint') : label}
@@ -65,7 +66,19 @@ export function ChatSelection({
           aria-describedby={invalid ? errorId : undefined}
         >
           {invalid && <CircleAlert aria-hidden="true" className="shrink-0" />}
-          <span className="truncate">{label}</span>
+          {model && effort ? (
+            <span className="grid grid-cols-[minmax(0,1fr)_auto] text-start">
+              <span className="truncate" dir="ltr">
+                {model.label}
+              </span>
+              <span className="shrink-0 whitespace-pre">
+                {' · '}
+                {effort}
+              </span>
+            </span>
+          ) : (
+            <span className="truncate">{label}</span>
+          )}
           <ChevronDown className="shrink-0 opacity-60" />
         </InputGroupButton>
       </DropdownMenuTrigger>

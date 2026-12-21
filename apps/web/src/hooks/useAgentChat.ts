@@ -183,7 +183,7 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
         if (!stopper.signal.aborted) {
           failure =
             selection && err instanceof ApiError && err.status === 404
-              ? 'Agent oder Auswahl-Schnittstelle nicht verfügbar. Kein automatischer Wechsel.'
+              ? t('selectionUnavailable')
               : err instanceof ApiError
                 ? err.message
                 : t('unreachable');

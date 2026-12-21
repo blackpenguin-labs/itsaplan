@@ -6,6 +6,8 @@ import { JSDOM } from 'jsdom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import type { AiAgent } from '@/lib/api/endpoints/agents';
+import aiChatDe from '../../../../../messages/de/aiChat.json';
+import commonDe from '../../../../../messages/de/common.json';
 import aiChat from '../../../../../messages/en/aiChat.json';
 import common from '../../../../../messages/en/common.json';
 
@@ -53,12 +55,16 @@ async function renderThread({
   threadId = 'kept' as string | null,
   prompt = null as string | null,
   chatAgent = agent,
+  locale = 'en' as 'en' | 'de',
 } = {}) {
   const { AiChatThread } = await import('./AiChatThread');
+  const { ChatPanelAgentSwitcher } = await import('../panel/ChatPanelAgentSwitcher');
+  const { AiChatSessionBadge } = await import('./AiChatSessionBadge');
+  const messages = locale === 'en' ? { aiChat, common } : { aiChat: aiChatDe, common: commonDe };
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ aiChat, common }}>
+        <NextIntlClientProvider locale={locale} timeZone="UTC" messages={messages}>
           <AiChatThread
             projectKey={projectKey}
             agent={chatAgent}
@@ -69,7 +75,16 @@ async function renderThread({
             onThreadMissing={(threadId) => missing.push(threadId)}
             onStateChange={() => {}}
             empty={null}
-            composerStart={null}
+            agentSwitcher={
+              <ChatPanelAgentSwitcher
+                agents={[chatAgent]}
+                selected={chatAgent}
+                providerLabel={(key) => key}
+                disabled={false}
+                onSelect={() => {}}
+              />
+            }
+            composerStatus={threadId && <AiChatSessionBadge sessionId="session-a" />}
             composerEnd={null}
           />
         </NextIntlClientProvider>
@@ -137,7 +152,7 @@ afterEach(async () => {
   }
 });
 
-async function renderWithPicker(saved?: unknown) {
+async function renderWithPicker(saved?: unknown, locale?: 'en' | 'de') {
   if (saved !== undefined) sessionStorage.setItem(selectionKey, JSON.stringify(saved));
   answer = (url, init) => {
     if (init?.method === 'POST') return Response.json({ threadId: 'kept', messageId: 5 });
@@ -158,8 +173,10 @@ async function renderWithPicker(saved?: unknown) {
   };
   await renderThread({
     projectKey: null,
+    locale,
     chatAgent: {
       ...agent,
+      name: 'Codex',
       teamId: 1,
       username: 'codex',
       kind: 'external',
@@ -170,7 +187,8 @@ async function renderWithPicker(saved?: unknown) {
   });
 }
 
-const picker = () => document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+const picker = () =>
+  document.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')[1];
 function radio(label: string) {
   const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')).find(
     (item) => item.textContent === label,
@@ -213,20 +231,36 @@ async function typePrompt(text: string) {
 }
 
 describe('chat model and effort picker', () => {
+  it('places the picker between the switcher and session badge and truncates only the model', async () => {
+    await renderWithPicker(exactChoice);
+    const buttons = Array.from(document.querySelectorAll('[data-align="block-end"] button'));
+    assert.deepEqual(
+      buttons.map((button) => button.textContent),
+      ['Codex', 'GPT-6.3 Astra · High', 'Local session id', 'Send'],
+    );
+    const model = picker().querySelector('.truncate');
+    const effort = model?.nextElementSibling;
+    assert.equal(model?.textContent, 'GPT-6.3 Astra');
+    assert.ok(effort);
+    assert.equal(effort.textContent, ' · High');
+    assert.ok(effort.classList.contains('shrink-0'));
+    assert.equal(effort.closest('.truncate'), null);
+  });
+
   it('chooses a model with high effort, changes effort, and sends the stored shape', async () => {
     await renderWithPicker();
     assert.equal(picker().textContent, 'Model');
     assert.equal(document.querySelector('select'), null);
-    await choose('Codex: GPT-6.3 Astra');
-    assert.equal(picker().textContent, 'Codex: GPT-6.3 Astra · High');
+    await choose('GPT-6.3 Astra');
+    assert.equal(picker().textContent, 'GPT-6.3 Astra · High');
     assert.deepEqual(JSON.parse(sessionStorage.getItem(selectionKey)!), exactChoice);
     await openPicker();
-    assert.equal(radio('Codex: GPT-6.3 Astra').getAttribute('aria-checked'), 'true');
+    assert.equal(radio('GPT-6.3 Astra').getAttribute('aria-checked'), 'true');
     assert.equal(radio('High').getAttribute('aria-checked'), 'true');
     await act(async () => radio('Low').click());
     const selection = { ...exactChoice, effort: 'low' };
-    await choose('Codex: GPT-6.3 Astra');
-    assert.equal(picker().textContent, 'Codex: GPT-6.3 Astra · Low');
+    await choose('GPT-6.3 Astra');
+    assert.equal(picker().textContent, 'GPT-6.3 Astra · Low');
     assert.deepEqual(JSON.parse(sessionStorage.getItem(selectionKey)!), selection);
     await press(await typePrompt('Plan the launch'), 'Enter');
     assert.deepEqual(posts, [{ prompt: 'Plan the launch', threadId: 'kept', selection }]);
@@ -292,6 +326,66 @@ describe('chat model and effort picker', () => {
     assert.equal(sessionStorage.getItem(selectionKey), null);
     assert.deepEqual(posts, [{ prompt: '/standard', threadId: 'kept' }]);
   });
+});
+
+describe('chat selection translations', () => {
+  const texts = {
+    en: {
+      agentDefault: 'Agent default',
+      requested: 'Requested · Agent default',
+      applied: 'Applied by the runner · gpt-6.3-astra · high',
+      unavailable: 'The agent or selection endpoint is unavailable. No automatic fallback.',
+    },
+    de: {
+      agentDefault: 'Agentenstandard',
+      requested: 'Angefordert · Agentenstandard',
+      applied: 'Vom Runner angewendet · gpt-6.3-astra · high',
+      unavailable: 'Agent oder Auswahl-Schnittstelle nicht verfügbar. Kein automatischer Wechsel.',
+    },
+  };
+  for (const locale of ['en', 'de'] as const) {
+    it(`shows queued, delivered and unavailable selections in ${locale}`, async () => {
+      await renderWithPicker(exactChoice, locale);
+      const { agentDefault, requested, applied, unavailable } = texts[locale];
+      const frame = JSON.stringify({
+        type: 'CUSTOM',
+        name: 'selection-applied',
+        value: { ...exactChoice, messageId: 5 },
+      });
+      let finish!: () => void;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const encoder = new TextEncoder();
+          controller.enqueue(encoder.encode(`data: ${frame}\n\n`));
+          finish = () => {
+            controller.enqueue(encoder.encode('data: {"type":"RUN_FINISHED"}\n\n'));
+            controller.close();
+          };
+        },
+      });
+      const respond = answer;
+      answer = (url, init) => {
+        if (init?.method === 'POST' && posts.length === 2)
+          return Response.json({ error: 'Not found' }, { status: 404 });
+        if (new URL(url).pathname.endsWith('/stream')) return new Response(body);
+        return respond(url, init);
+      };
+      const rendered = (text: string) =>
+        Array.from(document.querySelectorAll('p')).some((p) => p.textContent === text);
+
+      await press(await typePrompt('First message'), 'Enter');
+      assert.equal(rendered(applied), true);
+      await choose(agentDefault);
+      await press(await typePrompt('Queued message'), 'Enter');
+      assert.equal(rendered(requested), true);
+      assert.equal(posts.length, 1);
+
+      await act(async () => finish());
+      assert.equal(posts.length, 2);
+      assert.equal(rendered(requested), true);
+      assert.ok(document.body.textContent?.includes(unavailable));
+    });
+  }
 });
 
 describe('AiChatThread', () => {

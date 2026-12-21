@@ -192,14 +192,13 @@ export function AgentChatPanel({
             )
           )}
           <form
-            className="mx-auto w-full max-w-3xl"
+            className="@container mx-auto w-full max-w-3xl"
             // Read by a sheet the chat sits in, which then leaves Escape to the chat.
             data-chat-replying={running || undefined}
             onKeyDown={(e) => {
               // A menu opened from the composer renders in a portal, and its Escape
               // arrives here through the React tree: it closes that menu only.
               if (
-                (e.target as HTMLElement).tagName === 'SELECT' ||
                 !running ||
                 !matchesHotkey(e.nativeEvent, 'chat.stop') ||
                 !e.currentTarget.contains(e.target as Node)
@@ -281,7 +280,7 @@ export function AgentChatPanel({
               />
               <InputGroupAddon
                 align="block-end"
-                className="flex-wrap gap-1 px-2.5 pb-2"
+                className="gap-0.5 px-1 pb-2 @sm:gap-1 @sm:px-2.5"
                 // The row carries a text cursor, and its own handler focuses an
                 // `input` — this group holds a textarea. A control of the row that
                 // opens a popover keeps this row as its React parent while rendering
@@ -289,7 +288,7 @@ export function AgentChatPanel({
                 // would pull the focus out of the popover and close it.
                 onClick={(e) => {
                   if (!e.currentTarget.contains(e.target as Node)) return;
-                  if ((e.target as HTMLElement).closest('button, select')) return;
+                  if ((e.target as HTMLElement).closest('button')) return;
                   e.currentTarget.parentElement?.querySelector('textarea')?.focus();
                 }}
               >
@@ -322,7 +321,7 @@ export function AgentChatPanel({
                     <span className="sr-only">{t('reset')}</span>
                   </InputGroupButton>
                 )}
-                <div className="ms-auto flex items-center gap-1">
+                <div className="ms-auto flex shrink-0 items-center gap-0.5 @sm:gap-1">
                   {composerEnd}
                   {(!running || canSend) && (
                     <InputGroupButton

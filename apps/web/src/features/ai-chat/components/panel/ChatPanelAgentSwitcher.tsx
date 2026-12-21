@@ -32,7 +32,7 @@ export function ChatPanelAgentSwitcher({
           type="button"
           variant="ghost"
           size="xs"
-          className="max-w-44 rounded-md text-muted-foreground hover:text-foreground"
+          className="max-w-44 min-w-24 shrink rounded-md text-muted-foreground hover:text-foreground"
           title={t('agents')}
         >
           <AgentIcon image={selected.image} className="size-3.5 shrink-0" />

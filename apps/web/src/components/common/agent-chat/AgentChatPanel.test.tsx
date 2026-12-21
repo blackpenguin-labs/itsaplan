@@ -61,7 +61,8 @@ async function renderPanel(
   {
     onSend = () => {},
     onStop = () => {},
-  }: { onSend?: (text: string) => void; onStop?: () => void } = {},
+    fileControls = false,
+  }: { onSend?: (text: string) => void; onStop?: () => void; fileControls?: boolean } = {},
 ) {
   const { AgentChatPanel } = await import('./AgentChatPanel');
   await act(async () =>
@@ -77,6 +78,9 @@ async function renderPanel(
           onStop={onStop}
           onRemovePending={() => {}}
           empty={<div />}
+          composerStart={fileControls && <button type="button">Composer control</button>}
+          projectKey={fileControls ? 'demo' : undefined}
+          onReset={fileControls ? () => {} : undefined}
         />
       </NextIntlClientProvider>,
     ),
@@ -101,6 +105,16 @@ async function type(text: string) {
 }
 
 describe('AgentChatPanel', () => {
+  it('places attach and reset directly after the composer controls', async () => {
+    await renderPanel('ready', { fileControls: true });
+    assert.deepEqual(labels(), [
+      'Composer control',
+      common.agentChat.attachFile,
+      common.agentChat.reset,
+      SEND,
+    ]);
+  });
+
   it('shows only the send button while the agent is idle', async () => {
     await renderPanel('ready');
     assert.ok(button(SEND));

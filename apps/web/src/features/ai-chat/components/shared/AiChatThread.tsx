@@ -28,7 +28,8 @@ export function AiChatThread({
   onThreadMissing,
   onStateChange,
   empty,
-  composerStart,
+  agentSwitcher,
+  composerStatus,
   composerEnd,
 }: {
   projectKey: string | null;
@@ -45,8 +46,8 @@ export function AiChatThread({
   onStateChange: (state: { running: boolean; hasMessages: boolean }) => void;
   // What the host shows over the composer while nothing was said.
   empty: ReactNode;
-  // A control of the host that belongs to this conversation, put next to its composer.
-  composerStart: ReactNode;
+  agentSwitcher: ReactNode;
+  composerStatus?: ReactNode;
   // What the host says about this conversation, put at the end of the same row.
   composerEnd: ReactNode;
 }) {
@@ -159,14 +160,11 @@ export function AiChatThread({
       onRemovePending={removePending}
       empty={empty}
       composerStart={
-        choice.options ? (
-          <div className="flex min-w-0 flex-1 items-center gap-1 [reading-flow:flex-visual] [&>button[aria-haspopup=menu]]:order-first [&>button[aria-haspopup=menu]]:min-w-0 [&>button[aria-haspopup=menu]]:shrink">
-            {composerStart}
-            <ChatSelection {...choice} />
-          </div>
-        ) : (
-          composerStart
-        )
+        <div className="flex min-w-0 items-center gap-0.5 @sm:gap-1">
+          {agentSwitcher}
+          <ChatSelection {...choice} />
+          {composerStatus}
+        </div>
       }
       composerEnd={composerEnd}
       hasEarlierMessages={messagesQuery.hasNextPage}
