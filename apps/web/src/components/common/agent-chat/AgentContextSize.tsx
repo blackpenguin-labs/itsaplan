@@ -10,13 +10,17 @@ import { compactTokens } from '@/utils/compactTokens';
 export function AgentContextSize({
   tokens,
   withUnit = false,
+  compact = false,
 }: {
   tokens: number | null;
   withUnit?: boolean;
+  compact?: boolean;
 }) {
   const t = useTranslations('common.agentChat');
   const tRuns = useTranslations('issue.agentRuns');
   const size = tokens === null ? '—' : compactTokens(tokens);
+  const label = tokens !== null && withUnit ? tRuns('contextTokens', { size }) : size;
+  const compactUnit = compact && tokens !== null && withUnit;
 
   return (
     <Tooltip>
@@ -24,8 +28,18 @@ export function AgentContextSize({
         <span
           className="text-xs whitespace-nowrap text-muted-foreground"
           dir={withUnit ? undefined : 'ltr'}
+          title={compactUnit ? label : undefined}
         >
-          {tokens !== null && withUnit ? tRuns('contextTokens', { size }) : size}
+          {compactUnit ? (
+            <>
+              <span className="@max-sm:hidden">{label}</span>
+              <span className="hidden @max-sm:inline" dir="ltr">
+                {size}
+              </span>
+            </>
+          ) : (
+            label
+          )}
         </span>
       </TooltipTrigger>
       <TooltipContent>

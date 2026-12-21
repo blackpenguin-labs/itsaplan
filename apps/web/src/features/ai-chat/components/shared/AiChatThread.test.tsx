@@ -8,8 +8,10 @@ import { NextIntlClientProvider } from 'next-intl';
 import type { AiAgent } from '@/lib/api/endpoints/agents';
 import aiChatDe from '../../../../../messages/de/aiChat.json';
 import commonDe from '../../../../../messages/de/common.json';
+import issueDe from '../../../../../messages/de/issue.json';
 import aiChat from '../../../../../messages/en/aiChat.json';
 import common from '../../../../../messages/en/common.json';
+import issue from '../../../../../messages/en/issue.json';
 
 const replacedGlobals = [
   'window',
@@ -31,7 +33,9 @@ const replacedGlobals = [
 ] as const;
 
 const agent = { id: 1, name: 'Developer', kind: 'internal', memoryEnabled: true } as AiAgent;
-const selectionKey = 'chatSelection:' + JSON.stringify([null, 1, 1, 'codex', 'kept']);
+const selectionKeyFor = (projectKey: string | null) =>
+  'chatSelection:' + JSON.stringify([projectKey, 1, 1, 'codex', 'kept']);
+const selectionKey = selectionKeyFor(null);
 const exactChoice = {
   version: 1,
   agent: 'codex',
@@ -50,17 +54,28 @@ let posts: unknown[];
 let answer: (url: string, init?: RequestInit) => Response;
 let originals: Map<string, PropertyDescriptor | undefined>;
 
+type Conversation = {
+  projectKey?: string | null;
+  threadId?: string | null;
+  cliSessionId?: string | null;
+  contextTokens?: number | null;
+};
+
 async function renderThread({
-  projectKey = 'eng.RUN' as string | null,
-  threadId = 'kept' as string | null,
-  prompt = null as string | null,
+  projectKey = 'demo',
+  threadId = 'kept',
+  prompt = null,
   chatAgent = agent,
-  locale = 'en' as 'en' | 'de',
-} = {}) {
+  locale = 'en',
+  cliSessionId = threadId && 'session-a',
+  contextTokens,
+}: Conversation & { prompt?: string | null; chatAgent?: AiAgent; locale?: 'en' | 'de' } = {}) {
   const { AiChatThread } = await import('./AiChatThread');
   const { ChatPanelAgentSwitcher } = await import('../panel/ChatPanelAgentSwitcher');
-  const { AiChatSessionBadge } = await import('./AiChatSessionBadge');
-  const messages = locale === 'en' ? { aiChat, common } : { aiChat: aiChatDe, common: commonDe };
+  const messages =
+    locale === 'en'
+      ? { aiChat, common, issue }
+      : { aiChat: aiChatDe, common: commonDe, issue: issueDe };
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
@@ -75,17 +90,18 @@ async function renderThread({
             onThreadMissing={(threadId) => missing.push(threadId)}
             onStateChange={() => {}}
             empty={null}
-            agentSwitcher={
+            agentSwitcher={(compact) => (
               <ChatPanelAgentSwitcher
                 agents={[chatAgent]}
                 selected={chatAgent}
                 providerLabel={(key) => key}
                 disabled={false}
                 onSelect={() => {}}
+                compact={compact}
               />
-            }
-            composerStatus={threadId && <AiChatSessionBadge sessionId="session-a" />}
-            composerEnd={null}
+            )}
+            cliSessionId={cliSessionId}
+            contextTokens={contextTokens}
           />
         </NextIntlClientProvider>
       </QueryClientProvider>,
@@ -152,8 +168,14 @@ afterEach(async () => {
   }
 });
 
-async function renderWithPicker(saved?: unknown, locale?: 'en' | 'de') {
-  if (saved !== undefined) sessionStorage.setItem(selectionKey, JSON.stringify(saved));
+async function renderWithPicker(
+  saved?: unknown,
+  locale?: 'en' | 'de',
+  conversation: Conversation = {},
+) {
+  const projectKey = conversation.projectKey ?? null;
+  if (saved !== undefined)
+    sessionStorage.setItem(selectionKeyFor(projectKey), JSON.stringify(saved));
   answer = (url, init) => {
     if (init?.method === 'POST') return Response.json({ threadId: 'kept', messageId: 5 });
     if (new URL(url).pathname.endsWith('/stream')) {
@@ -172,7 +194,8 @@ async function renderWithPicker(saved?: unknown, locale?: 'en' | 'de') {
     return Response.json({ items: [], nextPage: null });
   };
   await renderThread({
-    projectKey: null,
+    ...conversation,
+    projectKey,
     locale,
     chatAgent: {
       ...agent,
@@ -245,6 +268,75 @@ describe('chat model and effort picker', () => {
     assert.equal(effort.textContent, ' · High');
     assert.ok(effort.classList.contains('shrink-0'));
     assert.equal(effort.closest('.truncate'), null);
+  });
+
+  it('compacts the agent and token labels and reserves model space in a narrow project conversation', async () => {
+    await renderWithPicker(exactChoice, 'en', { projectKey: 'demo', contextTokens: 128_000 });
+    const row = document.querySelector('[data-align="block-end"]')!;
+    const [switcher, modelPicker, session, attach, send] = row.querySelectorAll('button');
+    assert.ok(row.closest('form')?.classList.contains('@container'));
+    assert.ok(row.classList.contains('@max-sm:flex-wrap'));
+    assert.ok(modelPicker.parentElement?.classList.contains('@max-sm:contents'));
+    assert.deepEqual(
+      [switcher, modelPicker, session, attach, send].map((button) => button.textContent),
+      [
+        'Codex',
+        'GPT-6.3 Astra · High',
+        aiChat.sessionLabel,
+        common.agentChat.attachFile,
+        common.agentChat.send,
+      ],
+    );
+    assert.equal(switcher.getAttribute('aria-label'), 'Codex');
+    assert.equal(switcher.title, 'Codex');
+    assert.ok(switcher.querySelector('.truncate')?.classList.contains('@max-sm:hidden'));
+    assert.ok(switcher.classList.contains('@max-sm:min-w-0'));
+    const model = modelPicker.querySelector('.truncate')!;
+    assert.ok(model.parentElement?.classList.contains('@max-sm:grid-cols-[minmax(6ch,1fr)_auto]'));
+    assert.ok(modelPicker.classList.contains('@max-sm:min-w-min'));
+    assert.equal(model.nextElementSibling?.textContent, ' · High');
+    const tokens = row.querySelector('[title="128.0k tokens"]');
+    assert.equal(tokens?.children[0].textContent, '128.0k tokens');
+    assert.ok(tokens?.children[0].classList.contains('@max-sm:hidden'));
+    assert.equal(tokens?.children[1].textContent, '128.0k');
+    assert.ok(tokens?.children[1].classList.contains('hidden'));
+    assert.ok(tokens?.children[1].classList.contains('@max-sm:inline'));
+  });
+
+  it('enables the narrow layout with a session badge or a token count on its own', async () => {
+    await renderWithPicker(exactChoice, 'en', { projectKey: 'demo' });
+    const wraps = () =>
+      document.querySelector('[data-align="block-end"]')!.classList.contains('@max-sm:flex-wrap');
+    assert.equal(wraps(), true);
+    await renderWithPicker(exactChoice, 'en', {
+      projectKey: 'demo',
+      cliSessionId: null,
+      contextTokens: 0,
+    });
+    assert.equal(wraps(), true);
+  });
+
+  it('keeps the existing row for a fresh chat, a conversation without details, and home chat', async () => {
+    for (const conversation of [
+      { projectKey: 'demo', threadId: null },
+      { projectKey: 'demo', cliSessionId: null, contextTokens: null },
+      { contextTokens: 128_000 },
+    ]) {
+      await renderWithPicker(undefined, 'en', conversation);
+      const row = document.querySelector('[data-align="block-end"]')!;
+      assert.equal(row.classList.contains('@max-sm:flex-wrap'), false);
+      assert.equal(row.querySelector('button')?.title, aiChat.agents);
+      assert.equal(row.querySelector('button')?.querySelector('.truncate')?.className, 'truncate');
+    }
+  });
+
+  it('keeps the existing row for an agent without a model picker', async () => {
+    answer = () => Response.json({ items: [], nextPage: null });
+    await renderThread({ projectKey: 'demo', contextTokens: 128_000 });
+    const row = document.querySelector('[data-align="block-end"]')!;
+    assert.equal(row.classList.contains('@max-sm:flex-wrap'), false);
+    assert.equal(row.querySelectorAll('button[aria-haspopup="menu"]').length, 1);
+    assert.ok(row.textContent?.includes('128.0k tokens'));
   });
 
   it('chooses a model with high effort, changes effort, and sends the stored shape', async () => {

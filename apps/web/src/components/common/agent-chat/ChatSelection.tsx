@@ -22,7 +22,8 @@ export function ChatSelection({
   invalid,
   change,
   username,
-}: ReturnType<typeof useChatSelection>) {
+  compact,
+}: ReturnType<typeof useChatSelection> & { compact: boolean }) {
   const t = useTranslations('aiChat.selection');
   const errorId = useId();
   if (!options) return null;
@@ -59,6 +60,8 @@ export function ChatSelection({
           className={cn(
             'max-w-44 shrink rounded-md text-muted-foreground hover:text-foreground',
             !effort && 'min-w-0',
+            compact && '@max-sm:has-[>svg]:px-1',
+            compact && model && effort && '@max-sm:min-w-min @max-sm:flex-1',
             invalid && 'text-destructive hover:text-destructive',
           )}
           title={invalid ? t('invalidHint') : label}
@@ -67,7 +70,12 @@ export function ChatSelection({
         >
           {invalid && <CircleAlert aria-hidden="true" className="shrink-0" />}
           {model && effort ? (
-            <span className="grid grid-cols-[minmax(0,1fr)_auto] text-start">
+            <span
+              className={cn(
+                'grid grid-cols-[minmax(0,1fr)_auto] text-start',
+                compact && '@max-sm:grid-cols-[minmax(6ch,1fr)_auto]',
+              )}
+            >
               <span className="truncate" dir="ltr">
                 {model.label}
               </span>

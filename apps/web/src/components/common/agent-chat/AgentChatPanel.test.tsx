@@ -107,6 +107,10 @@ async function type(text: string) {
 describe('AgentChatPanel', () => {
   it('places attach and reset directly after the composer controls', async () => {
     await renderPanel('ready', { fileControls: true });
+    assert.equal(
+      document.querySelector('[data-align="block-end"]')?.classList.contains('@max-sm:flex-wrap'),
+      false,
+    );
     assert.deepEqual(labels(), [
       'Composer control',
       common.agentChat.attachFile,

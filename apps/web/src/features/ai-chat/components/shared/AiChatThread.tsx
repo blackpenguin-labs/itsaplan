@@ -4,13 +4,16 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/core/client';
 import type { ChatAgent } from '@/lib/api/endpoints/agents';
+import { cn } from '@/lib/utils';
 import { useAgentChat } from '@/hooks/useAgentChat';
 import { useAgentThreadMessagesQuery } from '@/services/aiAgents.service';
 import { qk } from '@/services/queryKeys';
 import { AgentChatPanel } from '@/components/common/agent-chat/AgentChatPanel';
+import { AgentContextSize } from '@/components/common/agent-chat/AgentContextSize';
 import { ChatSelection } from '@/components/common/agent-chat/ChatSelection';
 import { useChatSelection } from '@/components/common/agent-chat/useChatSelection';
 import { AiChatThreadSkeleton } from './AiChatThreadSkeleton';
+import { AiChatSessionBadge } from './AiChatSessionBadge';
 
 // The transcript and composer for one conversation with an agent. The chat session
 // lives here, so it survives the panel being closed (it is hidden, not unmounted) and
@@ -30,7 +33,8 @@ export function AiChatThread({
   empty,
   agentSwitcher,
   composerStatus,
-  composerEnd,
+  cliSessionId,
+  contextTokens,
 }: {
   projectKey: string | null;
   agent: ChatAgent;
@@ -46,10 +50,10 @@ export function AiChatThread({
   onStateChange: (state: { running: boolean; hasMessages: boolean }) => void;
   // What the host shows over the composer while nothing was said.
   empty: ReactNode;
-  agentSwitcher: ReactNode;
+  agentSwitcher: (compact: boolean) => ReactNode;
   composerStatus?: ReactNode;
-  // What the host says about this conversation, put at the end of the same row.
-  composerEnd: ReactNode;
+  cliSessionId?: string | null;
+  contextTokens?: number | null;
 }) {
   const {
     messages,
@@ -138,6 +142,12 @@ export function AiChatThread({
   const restoring = threadId != null && threadId !== activeThreadId && messagesQuery.isLoading;
   if (restoring) return <AiChatThreadSkeleton />;
 
+  const compactComposer =
+    projectKey !== null &&
+    threadId !== null &&
+    !!choice.options &&
+    (!!cliSessionId || contextTokens != null);
+
   return (
     <AgentChatPanel
       agent={agent}
@@ -159,14 +169,27 @@ export function AiChatThread({
       onStop={stop}
       onRemovePending={removePending}
       empty={empty}
+      compactComposer={compactComposer}
       composerStart={
-        <div className="flex min-w-0 items-center gap-0.5 @sm:gap-1">
-          {agentSwitcher}
-          <ChatSelection {...choice} />
+        <div
+          className={cn(
+            'flex min-w-0 items-center gap-0.5 @sm:gap-1',
+            compactComposer && '@max-sm:contents',
+          )}
+        >
+          {agentSwitcher(compactComposer)}
+          <ChatSelection {...choice} compact={compactComposer} />
           {composerStatus}
+          {cliSessionId && <AiChatSessionBadge sessionId={cliSessionId} />}
         </div>
       }
-      composerEnd={composerEnd}
+      composerEnd={
+        contextTokens !== undefined && (
+          <span className={cn('px-0.5 @sm:px-1.5', compactComposer && '@max-sm:px-0')}>
+            <AgentContextSize tokens={contextTokens} withUnit compact={compactComposer} />
+          </span>
+        )
+      }
       hasEarlierMessages={messagesQuery.hasNextPage}
       isLoadingEarlier={messagesQuery.isFetchingNextPage}
       onLoadEarlier={() => void messagesQuery.fetchNextPage()}

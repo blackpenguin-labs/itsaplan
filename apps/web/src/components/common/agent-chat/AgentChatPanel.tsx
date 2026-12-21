@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/empty';
 import { MessageScrollerProvider } from '@/components/ui/message-scroller';
 import { useHotkeyMatch } from '@/context/useHotkeys';
+import { cn } from '@/lib/utils';
 import {
   InputGroup,
   InputGroupAddon,
@@ -50,6 +51,7 @@ export function AgentChatPanel({
   empty,
   composerStart,
   composerEnd,
+  compactComposer,
   hasEarlierMessages,
   isLoadingEarlier,
   onLoadEarlier,
@@ -72,6 +74,7 @@ export function AgentChatPanel({
   composerStart?: ReactNode;
   // Rendered at the end of that row, before the stop and send buttons.
   composerEnd?: ReactNode;
+  compactComposer?: boolean;
   hasEarlierMessages?: boolean;
   isLoadingEarlier?: boolean;
   onLoadEarlier?: () => void;
@@ -280,7 +283,10 @@ export function AgentChatPanel({
               />
               <InputGroupAddon
                 align="block-end"
-                className="gap-0.5 px-1 pb-2 @sm:gap-1 @sm:px-2.5"
+                className={cn(
+                  'gap-0.5 px-1 pb-2 @sm:gap-1 @sm:px-2.5',
+                  compactComposer && '@max-sm:flex-wrap @max-sm:gap-x-0',
+                )}
                 // The row carries a text cursor, and its own handler focuses an
                 // `input` — this group holds a textarea. A control of the row that
                 // opens a popover keeps this row as its React parent while rendering
