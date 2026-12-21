@@ -1,7 +1,4 @@
 // Programmatic migration runner — used on api container startup
-// (drizzle-kit is not needed in production, only the generated SQL in ./drizzle).
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
@@ -12,6 +9,7 @@ import {
   recordMigrationRun,
   writeBackup,
 } from './backup';
+import { migrationJournals, readJournal } from './migration-journals';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -22,15 +20,6 @@ if (!connectionString) {
 // which would release the migration lock below while a long pg_dump is still running.
 const migrationClient = postgres(connectionString, { max: 1, max_lifetime: null });
 const db = drizzle(migrationClient);
-
-const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url));
-
-// A build's own tables, kept apart from the core's: its migrations folder, applied after
-// the core's under the same lock and backup, with a bookkeeping table of its own.
-const buildFolder = process.env.BUILD_MIGRATIONS_DIR;
-const BUILD_TABLE = '__build_migrations';
-const readJournal = (folder: string) =>
-  JSON.parse(readFileSync(`${folder}/meta/_journal.json`, 'utf8'));
 
 // Compose orders the api behind a healthy postgres, but a platform without that
 // guarantee (Railway, plain `docker run`) starts both at once and the first
@@ -68,12 +57,12 @@ if (!locked) {
 // SKIP_PRE_MIGRATION_BACKUP=1 is for an operator who backs up by other means, and is
 // what `db:migrate:test` sets — BACKUP_DIR is a path only the api container has, and
 // a test database that is truncated between tests has nothing to go back to.
-const pending = [
-  ...(await pendingMigrations(migrationClient, readJournal(migrationsFolder))),
-  ...(buildFolder
-    ? await pendingMigrations(migrationClient, readJournal(buildFolder), BUILD_TABLE)
-    : []),
-];
+const pending: string[] = [];
+for (const { migrationsFolder, migrationsTable } of migrationJournals) {
+  pending.push(
+    ...(await pendingMigrations(migrationClient, readJournal(migrationsFolder), migrationsTable)),
+  );
+}
 const skipBackup = process.env.SKIP_PRE_MIGRATION_BACKUP === '1';
 let backup = null;
 
@@ -92,8 +81,7 @@ if (pending.length > 0 && !skipBackup) {
 }
 
 console.log('⏳ Running migrations...');
-await migrate(db, { migrationsFolder });
-if (buildFolder) await migrate(db, { migrationsFolder: buildFolder, migrationsTable: BUILD_TABLE });
+for (const journal of migrationJournals) await migrate(db, journal);
 if (pending.length > 0) await recordMigrationRun(migrationClient, pending);
 if (backup) await recordBackup(migrationClient, backup);
 const removed = await pruneBackups();
