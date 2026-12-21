@@ -5,7 +5,7 @@ repository's default branch for [manual dispatch](https://docs.github.com/en/act
 
 1. In GitHub Actions, open **Custom build**.
 2. Select **Run workflow**, choose `custom`, and start the run. The workflow builds the branch tip recorded at dispatch.
-3. Open the run's **Summary**. Find the API and web image references tagged with the full commit SHA. Use the `image@sha256:…` references to pin the images.
+3. Open the run's **Summary**. Find the API, web and worker image references tagged with the full commit SHA. Use the `image@sha256:…` references to pin the images.
 4. Download `itsaplan-runner-<commit>-<attempt>` from **Artifacts** for the latest attempt in which the runner job ran. `SOURCE_COMMIT` records the source commit, and `SHA256SUMS` records the tarball checksum.
 5. In the extracted artifact directory, run `sha256sum -c SHA256SUMS` before installing the tarball. The runner version ends in `-custom-<commit>`.
 
