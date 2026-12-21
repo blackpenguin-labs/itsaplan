@@ -8,7 +8,8 @@ import { useAgentChat } from '@/hooks/useAgentChat';
 import { useAgentThreadMessagesQuery } from '@/services/aiAgents.service';
 import { qk } from '@/services/queryKeys';
 import { AgentChatPanel } from '@/components/common/agent-chat/AgentChatPanel';
-import { ChatSelection, useChatSelection } from '@/components/common/agent-chat/ChatSelection';
+import { ChatSelection } from '@/components/common/agent-chat/ChatSelection';
+import { useChatSelection } from '@/components/common/agent-chat/useChatSelection';
 import { AiChatThreadSkeleton } from './AiChatThreadSkeleton';
 
 // The transcript and composer for one conversation with an agent. The chat session
@@ -158,10 +159,14 @@ export function AiChatThread({
       onRemovePending={removePending}
       empty={empty}
       composerStart={
-        <>
-          {composerStart}
-          <ChatSelection {...choice} />
-        </>
+        choice.options ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1 [reading-flow:flex-visual] [&>button[aria-haspopup=menu]]:order-first [&>button[aria-haspopup=menu]]:min-w-0 [&>button[aria-haspopup=menu]]:shrink">
+            {composerStart}
+            <ChatSelection {...choice} />
+          </div>
+        ) : (
+          composerStart
+        )
       }
       composerEnd={composerEnd}
       hasEarlierMessages={messagesQuery.hasNextPage}

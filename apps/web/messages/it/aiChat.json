@@ -25,6 +25,16 @@
   "earlier": "Precedenti",
   "addFavorite": "Aggiungi ai preferiti",
   "removeFavorite": "Rimuovi dai preferiti",
+  "selection": {
+    "model": "Modello",
+    "noPreference": "Nessuna preferenza",
+    "agentDefault": "Predefinito dell’agente",
+    "effort": "Impegno",
+    "invalid": "Controlla la selezione",
+    "invalidHint": "Il modello o il livello di impegno selezionato non è disponibile. Scegli di nuovo.",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {Basso} medium {Medio} high {Alto} other {{level}}}"
+  },
   "noModel": "Nessun modello impostato",
   "copySession": "Copia id sessione",
   "sessionLabel": "Id sessione locale",

@@ -25,6 +25,16 @@
   "earlier": "Earlier",
   "addFavorite": "Add to favorites",
   "removeFavorite": "Remove from favorites",
+  "selection": {
+    "model": "Model",
+    "noPreference": "No preference",
+    "agentDefault": "Agent default",
+    "effort": "Effort",
+    "invalid": "Check selection",
+    "invalidHint": "The selected model or effort is unavailable. Choose again.",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {Low} medium {Medium} high {High} other {{level}}}"
+  },
   "noModel": "No model set",
   "copySession": "Copy session id",
   "sessionLabel": "Local session id",

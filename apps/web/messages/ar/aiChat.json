@@ -25,6 +25,16 @@
   "earlier": "أقدم",
   "addFavorite": "إضافة للمفضّلة",
   "removeFavorite": "إزالة من المفضّلة",
+  "selection": {
+    "model": "النموذج",
+    "noPreference": "بلا تفضيل",
+    "agentDefault": "الإعداد الافتراضي للوكيل",
+    "effort": "الجهد",
+    "invalid": "تحقق من الاختيار",
+    "invalidHint": "النموذج أو مستوى الجهد المحدد غير متاح. اختر مرة أخرى.",
+    "exact": "⁦{model}⁩ · {effort}",
+    "level": "{level, select, low {منخفض} medium {متوسط} high {مرتفع} other {{level}}}"
+  },
   "noModel": "لم يُحدَّد نموذج",
   "copySession": "نسخ معرّف الجلسة",
   "sessionLabel": "معرّف الجلسة المحلية",

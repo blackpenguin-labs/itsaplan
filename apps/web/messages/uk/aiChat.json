@@ -25,6 +25,16 @@
   "earlier": "Раніше",
   "addFavorite": "Додати в обране",
   "removeFavorite": "Прибрати з обраного",
+  "selection": {
+    "model": "Модель",
+    "noPreference": "Без уподобань",
+    "agentDefault": "Типове для агента",
+    "effort": "Зусилля",
+    "invalid": "Перевірте вибір",
+    "invalidHint": "Вибрана модель або рівень зусилля недоступні. Виберіть ще раз.",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {Низьке} medium {Середнє} high {Високе} other {{level}}}"
+  },
   "noModel": "Модель не задано",
   "copySession": "Скопіювати ідентифікатор сесії",
   "sessionLabel": "Ідентифікатор локальної сесії",

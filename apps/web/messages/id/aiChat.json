@@ -25,6 +25,16 @@
   "earlier": "Sebelumnya",
   "addFavorite": "Tambahkan ke favorit",
   "removeFavorite": "Hapus dari favorit",
+  "selection": {
+    "model": "Model",
+    "noPreference": "Tanpa preferensi",
+    "agentDefault": "Bawaan agen",
+    "effort": "Upaya",
+    "invalid": "Periksa pilihan",
+    "invalidHint": "Model atau tingkat upaya yang dipilih tidak tersedia. Pilih lagi.",
+    "exact": "{model} · {effort}",
+    "level": "{level, select, low {Rendah} medium {Sedang} high {Tinggi} other {{level}}}"
+  },
   "noModel": "Model belum diatur",
   "copySession": "Salin ID sesi",
   "sessionLabel": "ID sesi lokal",
