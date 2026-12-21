@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [api, web]
+        service: [api, web, worker]
     env:
       IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.service }}
     steps:

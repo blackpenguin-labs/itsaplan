@@ -90,12 +90,13 @@ row. Drizzle would skip upstream entries with timestamps older than that row.
 
 ### Build locally
 
-Build the API and web images from the PR commit without pushing them. Run both commands from the
+Build the API, web and worker images from the PR commit without pushing them. Run all three commands from the
 repository root.
 
 ```bash
 docker build -f apps/api/Dockerfile .
 docker build -f apps/web/Dockerfile .
+docker build -f apps/worker/Dockerfile .
 ```
 
 Build and pack the runner from the same commit. Set `pack_dir` to the absolute path of an existing
@@ -111,7 +112,7 @@ bun --cwd=packages/runner pm pack --ignore-scripts --destination "$pack_dir"
 1. Land the PR with a merge commit. Upstream release takeovers are the sole exception to the
    [squash rule](../../AGENTS.md#commits). The merge commit preserves upstream history so Git can
    use that history when merging the next release tag.
-2. Build the API and web images from the merge commit. Follow [Build from `custom`](custom-build.md)
+2. Build the API, web and worker images from the merge commit. Follow [Build from `custom`](custom-build.md)
    and confirm the run used the merge commit before taking the image digests from its summary.
 3. Prepare a separate deployment change containing only the new image digest pins. Get maintainer
    approval for the change.
