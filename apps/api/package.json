@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test --env-file=../../.env.test --parallel=5 --no-isolate",
     "test:coverage": "bun test --env-file=../../.env.test --coverage; bun scripts/coverage-report.ts",
-    "prices:update": "bun scripts/update-model-prices.ts"
+    "prices:update": "bun scripts/update-model-prices.ts",
+    "openapi:export": "bun --no-env-file scripts/export-openapi.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.92",

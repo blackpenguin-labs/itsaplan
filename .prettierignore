@@ -25,3 +25,6 @@ charts
 
 # Built-in model prices, written one model per line by apps/api/scripts/update-model-prices.ts
 apps/api/src/modules/agents/core/runtime/model-prices.json
+
+# Generated OpenAPI uses one-space indentation to keep the document below 5 MiB.
+apps/api/openapi.json
