@@ -1,4 +1,4 @@
-name: Homelab build
+name: Custom build
 
 on:
   workflow_dispatch:
@@ -11,10 +11,10 @@ jobs:
     name: Verify source commit
     runs-on: ubuntu-24.04
     steps:
-      - name: Require the homelab branch
+      - name: Require the custom branch
         run: |
-          if [[ "$GITHUB_REF" != refs/heads/homelab ]]; then
-            echo '::error::Select the homelab branch when dispatching this workflow.'
+          if [[ "$GITHUB_REF" != refs/heads/custom ]]; then
+            echo '::error::Select the custom branch when dispatching this workflow.'
             exit 1
           fi
 
@@ -26,8 +26,8 @@ jobs:
 
       - name: Check commit ancestry
         run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/homelab; then
-            echo '::error::The selected commit must be in the history of homelab.'
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/custom; then
+            echo '::error::The selected commit must be in the history of custom.'
             exit 1
           fi
 
@@ -96,7 +96,7 @@ jobs:
         run: |
           bun --filter='@itsaplan/runner' run build
           version=$(bun -p 'require("./packages/runner/package.json").version')
-          version="$version-homelab-$GITHUB_SHA"
+          version="$version-custom-$GITHUB_SHA"
           bun --cwd=packages/runner pm pkg set "version=$version"
 
           artifact="$RUNNER_TEMP/runner"
