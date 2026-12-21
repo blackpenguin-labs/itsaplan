@@ -40,9 +40,15 @@ On an existing database, Drizzle applies only entries in `packages/db/drizzle/me
 whose `when` is newer than the newest `created_at` in `drizzle.__drizzle_migrations`. The run can
 succeed even when Drizzle skips an upstream migration older than the fork's newest applied migration.
 
-After case B, run `SELECT count(*) FROM drizzle.__drizzle_migrations` on the upgraded database.
-The count must equal the number of entries in the PR commit's journal. Resolve missing rows before
-merging the PR.
+After case B, compare the migrations one by one. A row count is not enough, because a migration that
+ran twice can hide a skipped one. Every `when` in the PR commit's journal must appear as a
+`created_at` in the upgraded database:
+
+```sql
+SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at;
+```
+
+Extra rows are not an error, but explain them in the PR. Resolve missing values before merging.
 
 ### Build locally
 
