@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, setSystemTime } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,8 +17,12 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'itsaplan-selection-'));
 });
 
-afterAll(async () => {
+afterEach(() => {
   globalThis.fetch = original;
+  setSystemTime();
+});
+
+afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -89,9 +93,19 @@ function message(selection: unknown = exact, attempts = 1): ChatMessage {
 
 type Request = { path: string; body: Record<string, unknown> | undefined };
 
+async function pollingClient(cfg: RunnerConfig) {
+  const client = new Client(cfg);
+  await client.claimChat();
+  return client;
+}
+
 function record(): Request[] {
   const requests: Request[] = [];
   globalThis.fetch = (async (input, init) => {
+    if (new Headers(init?.headers).get('x-chat-agent') === 'discover')
+      return Response.json({ message: null }, { headers: { 'x-chat-agent': exact.agent } });
+    if (new URL(String(input)).pathname === '/agent-chats/claim')
+      return Response.json({ message: null });
     requests.push({
       path: new URL(String(input)).pathname,
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
@@ -105,7 +119,7 @@ describe('a chat answer with a selection', () => {
   it('runs the wrapper and reports its receipt on its own before the result', async () => {
     const requests = record();
     const cfg = config(await wrapper('exact', ack));
-    await answer(cfg, new Client(cfg), message(), new AbortController());
+    await answer(cfg, await pollingClient(cfg), message(), new AbortController());
     const receipts = requests.filter((r) =>
       (r.body?.events as { type: string }[] | undefined)?.some((e) => e.type === 'CUSTOM'),
     );
@@ -137,7 +151,7 @@ describe('a chat answer with a selection', () => {
     const cfg = config(await wrapper('reset', ack));
     await answer(
       cfg,
-      new Client(cfg),
+      await pollingClient(cfg),
       message({ version: 2, agent: 'agent-a', mode: 'reset' }),
       new AbortController(),
     );
@@ -147,7 +161,12 @@ describe('a chat answer with a selection', () => {
   it('keeps v1 wrapper calls compatible', async () => {
     record();
     const cfg = config(await wrapper('legacy', ack.replace('"version": 2', '"version": 1')));
-    await answer(cfg, new Client(cfg), message({ ...exact, version: 1 }), new AbortController());
+    await answer(
+      cfg,
+      await pollingClient(cfg),
+      message({ ...exact, version: 1 }),
+      new AbortController(),
+    );
   });
 
   it('rejects a reset receipt with an effort the default leaves unset', async () => {
@@ -156,7 +175,7 @@ describe('a chat answer with a selection', () => {
     await expect(
       answer(
         cfg,
-        new Client(cfg),
+        await pollingClient(cfg),
         message({ version: 2, agent: 'agent-a', mode: 'reset' }),
         new AbortController(),
       ),
@@ -179,7 +198,7 @@ describe('a chat answer with a selection', () => {
         ),
       );
       const cfg = { ...config(path), timeoutMs: timeout ? 300 : 1000 };
-      await answer(cfg, new Client(cfg), message(), new AbortController());
+      await answer(cfg, await pollingClient(cfg), message(), new AbortController());
       expect(requests.at(-1)?.body).toMatchObject({ status: timeout ? 'failed' : 'success' });
     }, 2000);
   }
@@ -187,30 +206,31 @@ describe('a chat answer with a selection', () => {
   it('fails when the receipt does not match the selection', async () => {
     record();
     const cfg = config(await wrapper('mismatch', ack.replace('effort}', '"low"}')));
-    await expect(answer(cfg, new Client(cfg), message(), new AbortController())).rejects.toThrow(
-      'Invalid selection receipt',
-    );
+    await expect(
+      answer(cfg, await pollingClient(cfg), message(), new AbortController()),
+    ).rejects.toThrow('Invalid selection receipt');
   });
 
   it('fails when a successful wrapper wrote no receipt', async () => {
     record();
     const cfg = config(await wrapper('silent', null));
-    await expect(answer(cfg, new Client(cfg), message(), new AbortController())).rejects.toThrow(
-      'Missing selection receipt',
-    );
+    await expect(
+      answer(cfg, await pollingClient(cfg), message(), new AbortController()),
+    ).rejects.toThrow('Missing selection receipt');
   });
 
   it('refuses a selection outside the catalog, a retry, or a runner without a wrapper', async () => {
     const requests = record();
     const cfg = config(await wrapper('unused', ack));
     const bad = [
+      [cfg, message({ ...exact, agent: '-option' })],
       [cfg, message({ ...exact, model: 'model-a' })],
       [cfg, message({ ...exact, extra: true })],
       [cfg, message(exact, 2)],
       [{ ...cfg, selectionWrapper: undefined }, message()],
     ] as const;
     for (const [c, m] of bad) {
-      await expect(answer(c, new Client(c), m, new AbortController())).rejects.toThrow(
+      await expect(answer(c, await pollingClient(c), m, new AbortController())).rejects.toThrow(
         'Unsupported chat selection',
       );
     }
@@ -219,10 +239,13 @@ describe('a chat answer with a selection', () => {
 });
 
 describe('claiming chat turns with a selection wrapper', () => {
-  function claims(header: string | null, body: unknown) {
+  function claims(header: string | null, body: unknown, username: string = exact.agent) {
     const sent: (string | null)[] = [];
     globalThis.fetch = (async (_input, init) => {
-      sent.push(new Headers(init?.headers).get('x-chat-selection'));
+      const headers = new Headers(init?.headers);
+      if (headers.get('x-chat-agent') === 'discover')
+        return Response.json({ message: null }, { headers: { 'x-chat-agent': username } });
+      sent.push(headers.get('x-chat-selection'));
       return Response.json(body, { headers: header ? { 'x-chat-selection': header } : {} });
     }) as typeof fetch;
     return sent;
@@ -235,17 +258,69 @@ describe('claiming chat turns with a selection wrapper', () => {
     expect(sent).toEqual(['selection-v2', null]);
   });
 
-  it('caches a catalog until refresh and stops advertising a failed refresh', async () => {
+  it('uses the discovered username and keeps the log label', async () => {
+    const cfg = { ...config(await wrapper('label', ack)), name: 'planner' };
+    const sent = claims(null, { message: null }, 'agent-a-second');
+    const client = await pollingClient(cfg);
+    expect(client.chatCatalog()?.agent).toBe('agent-a-second');
+    expect(cfg.name).toBe('planner');
+    expect(sent).toEqual(['selection-v2']);
+  });
+
+  it('never invokes the wrapper for an unsafe discovered name', async () => {
+    const path = await wrapper('unsafe', ack);
+    const marker = join(dir, 'invoked');
+    await writeFile(path, 'open(' + JSON.stringify(marker) + ', "w").close()');
+    for (const username of ['-option', 'two words', 'a/b', 'a'.repeat(65)]) {
+      const sent = claims(null, { message: null }, username);
+      await pollingClient(config(path));
+      expect(sent).toEqual([null]);
+    }
+    expect(await Bun.file(marker).exists()).toBe(false);
+  });
+
+  it('retries the first failure after one minute and keeps a good catalog through two failures', async () => {
     const path = await wrapper('cached', ack);
-    const client = new Client(config(path));
+    const good = await Bun.file(path).text();
+    const fail = 'raise SystemExit(2)';
     const sent = claims(null, { message: null });
+    const start = Date.now();
+    const minute = (n: number) => setSystemTime(new Date(start + n * 60_000));
+    minute(0);
+    await writeFile(path, fail);
+    const client = await pollingClient(config(path));
+    await writeFile(path, good);
     await client.claimChat();
-    await writeFile(path, 'raise SystemExit(2)');
+    minute(1);
     await client.claimChat();
-    await client.chatHeartbeat(1);
-    await client.refreshCatalog();
+    expect(sent).toEqual([null, null, 'selection-v2']);
+
+    await writeFile(path, fail);
+    for (const n of [10, 11, 12]) {
+      minute(n);
+      await client.chatHeartbeat(1);
+      expect(sent.at(-1)).toBe('selection-v2');
+    }
+    minute(13);
     await client.claimChat();
-    expect(sent).toEqual(['selection-v2', 'selection-v2', 'selection-v2', null]);
+    expect(sent.at(-1)).toBeNull();
+    await writeFile(path, good);
+    minute(14);
+    await client.claimChat();
+    expect(sent.at(-1)).toBe('selection-v2');
+  });
+
+  it('withdraws an intentionally empty catalog immediately', async () => {
+    const path = await wrapper('empty', ack);
+    const sent = claims(null, { message: null });
+    const client = await pollingClient(config(path));
+    await writeFile(
+      path,
+      'import sys, json\nprint(json.dumps(dict(version=2,agent=sys.argv[2],default=dict(model=None,effort=None),models=[])))',
+    );
+    setSystemTime(new Date(Date.now() + 11 * 60_000));
+    await client.claimChat();
+    expect(sent).toEqual(['selection-v2', null]);
   });
 
   it('takes a selected turn only when the server confirms the protocol', async () => {

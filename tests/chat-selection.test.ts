@@ -94,7 +94,7 @@ it('takes six wrapper catalogs through the authenticated poll, web picker and an
       const created = await createAgent(api, 'DEMO', { username: name, name, kind: 'external' });
       const defaults = { model, effort };
       const config = {
-        name: name === 'agent-b' ? '' : name,
+        name: name === 'agent-b' ? '' : 'planner',
         url: 'https://example.com',
         apiKey: created.data!.apiKey!,
         command: 'exit 1',

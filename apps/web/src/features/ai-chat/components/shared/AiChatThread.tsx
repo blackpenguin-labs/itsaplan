@@ -160,13 +160,10 @@ export function AiChatThread({
       compactComposer={compactComposer}
       composerStart={
         <div
-          className={cn(
-            'flex min-w-0 items-center gap-0.5 @sm:gap-1',
-            compactComposer && '@max-sm:contents',
-          )}
+          className={compactComposer ? 'contents' : 'flex min-w-0 items-center gap-0.5 @sm:gap-1'}
         >
           {agentSwitcher(compactComposer)}
-          <ChatSelection {...choice} compact={compactComposer} />
+          <ChatSelection {...choice} />
           {composerStatus}
           {cliSessionId && <AiChatSessionBadge sessionId={cliSessionId} />}
         </div>

@@ -21,9 +21,8 @@ export function ChatSelection({
   invalid,
   change,
   username,
-  compact,
   home,
-}: ReturnType<typeof useChatSelection> & { compact?: boolean; home?: boolean }) {
+}: ReturnType<typeof useChatSelection> & { home?: boolean }) {
   const t = useTranslations('aiChat.selection');
   if (!options || !username) return null;
 
@@ -40,9 +39,9 @@ export function ChatSelection({
       <DropdownMenuTrigger asChild>
         <InputGroupButton
           className={cn(
-            'max-w-44 min-w-min shrink rounded-md text-muted-foreground hover:text-foreground',
-            compact && '@max-sm:flex-1 @max-sm:has-[>svg]:px-1',
-            home && 'h-8 max-w-64 gap-2 rounded-lg bg-muted hover:bg-accent [&>svg]:size-4',
+            'max-w-max min-w-min shrink grow basis-0 justify-start rounded-md text-muted-foreground hover:text-foreground @max-sm:has-[>svg]:px-1',
+            home &&
+              'h-8 grow-100 gap-2 rounded-lg bg-muted hover:bg-accent @max-sm:gap-1 [&>svg]:size-4',
             home && exact && 'text-foreground',
           )}
           title={title}

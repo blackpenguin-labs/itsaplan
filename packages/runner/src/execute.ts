@@ -8,7 +8,7 @@ import {
   validReceipt,
   type Receipt,
   type Selection,
-  type Applied,
+  type Catalog,
 } from '@repo/agent-tools/chat-selection';
 import type { Readable } from 'node:stream';
 
@@ -29,8 +29,10 @@ export interface Task {
   // A chat turn with a selection runs through the operator's selection wrapper.
   id?: number;
   selection?: Selection;
-  defaults?: Applied;
+  catalog?: Catalog;
 }
+
+export const WRAPPER_AGENT = /^[a-zA-Z0-9._][a-zA-Z0-9._-]{0,63}$/;
 
 export interface Outcome {
   status: 'success' | 'failed';
@@ -116,7 +118,11 @@ export async function execute(
     applied?: (receipt: Receipt) => Promise<void>;
   } = {},
 ): Promise<Outcome> {
-  const { selection } = task;
+  const { selection, catalog } = task;
+  const agent = catalog?.agent ?? '';
+  if (selection && !WRAPPER_AGENT.test(agent)) {
+    throw new Error('Invalid selection wrapper agent');
+  }
   const preset = selection ? undefined : presetOf(config);
   task = { ...task, sessionId: usableSession(task.sessionId) };
   const env = childEnv(config, task.env);
@@ -126,9 +132,7 @@ export async function execute(
         [
           '-I',
           config.selectionWrapper ?? '',
-          ...(selection.version === 2
-            ? ['--chat-selection-v2', selection.agent]
-            : ['--chat-selection-v1']),
+          ...(selection.version === 2 ? ['--chat-selection-v2', agent] : ['--chat-selection-v1']),
         ],
       ]
     : spawnArgs(config, preset, task, env);
@@ -222,7 +226,7 @@ export async function execute(
     } catch {
       throw new Error('Invalid selection receipt');
     }
-    if (!task.defaults || !validReceipt(applied, task.id ?? NaN, selection, task.defaults)) {
+    if (!validReceipt(applied, task.id ?? NaN, selection, catalog?.default)) {
       throw new Error('Invalid selection receipt');
     }
     if (!opts.applied) throw new Error('Selection receipt has no reporter');

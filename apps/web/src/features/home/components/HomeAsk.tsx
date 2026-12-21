@@ -44,7 +44,7 @@ export default function HomeAsk() {
   return (
     <div className="flex flex-col gap-3">
       <form
-        className={HOME_ASK_CARD}
+        className={`@container ${HOME_ASK_CARD}`}
         onSubmit={(e) => {
           e.preventDefault();
           send();
@@ -59,7 +59,7 @@ export default function HomeAsk() {
           aria-label={t('placeholder')}
           className="min-w-0 bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground"
         />
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 @max-sm:gap-1">
           <HomeAgentPicker
             agents={agents}
             selected={agent}

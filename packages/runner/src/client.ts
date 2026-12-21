@@ -65,16 +65,29 @@ export class RequestError extends Error {
 }
 
 export class Client {
-  private catalog?: Promise<Catalog | undefined>;
+  private username?: string;
+  private catalog?: Catalog;
+  private nextCatalogRead = 0;
+  private catalogFailures = 0;
   constructor(private readonly config: RunnerConfig) {}
 
-  refreshCatalog() {
-    this.catalog = readCatalog(this.config, this.config.name);
+  chatCatalog() {
     return this.catalog;
   }
 
-  chatCatalog() {
-    return this.catalog ?? this.refreshCatalog();
+  // Both claims and active chats check the deadline. Reserve the retry interval
+  // before awaiting the wrapper so concurrent heartbeats share the last catalog.
+  private async refreshCatalog() {
+    if (!this.username || Date.now() < this.nextCatalogRead) return;
+    this.nextCatalogRead = Date.now() + 60_000;
+    const catalog = await readCatalog(this.config, this.username);
+    if (catalog) {
+      this.catalogFailures = 0;
+      this.catalog = catalog.models.length ? catalog : undefined;
+      this.nextCatalogRead = Date.now() + 10 * 60_000;
+    } else if (++this.catalogFailures >= 3) {
+      this.catalog = undefined;
+    }
   }
 
   private async post(
@@ -150,16 +163,16 @@ export class Client {
   }
 
   async claimChat(): Promise<ChatMessage | null> {
-    if (this.config.selectionWrapper && (!this.config.name || this.config.name.startsWith('#'))) {
-      const identity = await this.post('/agent-chats/claim', undefined, REQUEST_TIMEOUT_MS, {
+    if (this.config.selectionWrapper && !this.username) {
+      const identity = await this.post('/agent-chats/claim', undefined, CHAT_CLAIM_TIMEOUT_MS, {
         'x-chat-agent': 'discover',
       });
       const name = identity.headers.get('x-chat-agent');
       if (!name) return ((await identity.json()) as { message: ChatMessage | null }).message;
-      this.config.name = name;
-      this.refreshCatalog();
+      this.username = name;
     }
-    const catalog = await this.chatCatalog();
+    await this.refreshCatalog();
+    const catalog = this.catalog;
     const res = await this.post(
       '/agent-chats/claim',
       catalog,
@@ -167,8 +180,11 @@ export class Client {
       catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined,
     ).catch((error: unknown) => {
       // A rejected advertisement must leave the next plain chat poll usable.
-      if (catalog && error instanceof RequestError && error.status === 400)
-        this.catalog = Promise.resolve(undefined);
+      if (catalog && error instanceof RequestError && error.status === 400) {
+        this.catalog = undefined;
+        this.username = undefined;
+        this.nextCatalogRead = Date.now() + 60_000;
+      }
       throw error;
     });
     const body = (await res.json()) as { message: ChatMessage | null };
@@ -195,9 +211,8 @@ export class Client {
   // True when the member stopped the answer. This is how a command that is writing
   // nothing learns of the stop.
   async chatHeartbeat(messageId: number): Promise<boolean> {
-    const headers = (await this.chatCatalog())
-      ? { 'x-chat-selection': SELECTION_PROTOCOL }
-      : undefined;
+    await this.refreshCatalog();
+    const headers = this.catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined;
     return canceled(
       await this.post(
         `/agent-chats/${messageId}/heartbeat`,

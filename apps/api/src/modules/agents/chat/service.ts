@@ -368,7 +368,7 @@ async function claimMessage(
         JOIN agent_chat_message head ON head.id = h.id
         WHERE head.next_attempt_at <= now()
           AND head.attempts < ${chat.maxAttempts}
-          AND (head.selection IS NULL OR ((head.selection->>'version')::int <= ${version} AND head.attempts = 0))
+          AND (head.selection IS NULL OR head.attempts = 0)
         ORDER BY head.next_attempt_at, head.id
       )
       SELECT t.id FROM ready_heads h
@@ -401,7 +401,7 @@ async function claimMessage(
         AND m.status IN ('pending', 'streaming')
         AND m.next_attempt_at <= now()
         AND m.attempts < ${chat.maxAttempts}
-        AND (m.selection IS NULL OR ((m.selection->>'version')::int <= ${version} AND m.attempts = 0))
+        AND (m.selection IS NULL OR m.attempts = 0)
       RETURNING
         m.id,
         m.thread_id AS "threadId",
@@ -414,7 +414,10 @@ async function claimMessage(
         (SELECT cli_session_id FROM agent_chat_thread t WHERE t.id = m.thread_id) AS "sessionId"
     `);
     const row = (claimed as unknown as ClaimedRow[])[0];
-    if (row?.selection && catalog && !stillOffered(row.selection, catalog)) {
+    if (
+      row?.selection &&
+      (row.selection.version > version || (catalog && !stillOffered(row.selection, catalog)))
+    ) {
       await tx
         .update(agentChatMessage)
         .set({

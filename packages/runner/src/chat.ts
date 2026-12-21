@@ -29,7 +29,7 @@ export async function answer(
   stop: AbortController,
 ): Promise<void> {
   const { selection } = message;
-  const catalog = selection && (await client.chatCatalog());
+  const catalog = selection && client.chatCatalog();
   if (Object.hasOwn(message, 'selection')) {
     // A selected turn is never retried: the wrapper starts a fresh CLI exactly once.
     if (
@@ -67,7 +67,7 @@ export async function answer(
     {
       id: message.id,
       selection,
-      defaults: catalog?.default,
+      catalog,
       prompt: message.prompt,
       systemPrompt: message.systemPrompt,
       sessionId: message.sessionId,

@@ -292,7 +292,10 @@ describe('chat model and effort picker', () => {
     const [switcher, modelPicker, session, attach, send] = row.querySelectorAll('button');
     assert.ok(row.closest('form')?.classList.contains('@container'));
     assert.ok(row.classList.contains('flex-wrap'));
-    assert.ok(modelPicker.parentElement?.classList.contains('@max-sm:contents'));
+    assert.ok(modelPicker.parentElement?.classList.contains('contents'));
+    assert.ok(modelPicker.classList.contains('max-w-max'));
+    assert.ok(modelPicker.classList.contains('basis-0'));
+    assert.ok(modelPicker.classList.contains('justify-start'));
     assert.deepEqual(
       [switcher, modelPicker, session, attach, send].map((button) => button.textContent),
       [
@@ -629,6 +632,11 @@ describe('AiChatThread', () => {
     );
     const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     assert.equal(trigger.textContent, 'Model B');
+    const agentButton = trigger.previousElementSibling!;
+    assert.ok(agentButton.classList.contains('flex-1'));
+    assert.ok(agentButton.classList.contains('max-w-max'));
+    assert.ok(trigger.classList.contains('grow-100'));
+    assert.equal(trigger.nextElementSibling?.getAttribute('type'), 'submit');
     await press(trigger, 'Enter');
     await act(async () => radio('GPT-6.3 Astra').click());
     const suggestion = Array.from(document.querySelectorAll('button')).find(
@@ -659,6 +667,8 @@ describe('AiChatThread', () => {
     );
     const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
     assert.equal(trigger.textContent, 'GPT-6.3 Astra · High');
+    assert.ok(trigger.classList.contains('max-w-max'));
+    assert.ok(trigger.classList.contains('justify-start'));
     await press(trigger, 'Enter');
     await act(async () => radio('Low').click());
     await press(await typePrompt('Question'), 'Enter');

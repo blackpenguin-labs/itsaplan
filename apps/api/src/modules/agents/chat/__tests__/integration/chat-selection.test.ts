@@ -232,23 +232,37 @@ describe('chat selection', () => {
     expect((await sendSelected(asOwner, agent.id, exact)).status).toBe(409);
   });
 
-  it('hands a selected turn only to a runner that advertises the protocol', async () => {
-    const { asOwner, agent, apiKey } = await setup();
-    await claim(apiKey, 'selection-v2');
-    const sent = await sendSelected(asOwner, agent.id, exact);
-    expect(sent.status).toBe(200);
-
-    expect(await claim(apiKey)).toEqual({ status: 200, header: null, message: null });
-    const claimed = await claim(apiKey, 'selection-v2');
-    expect(claimed.header).toBe('selection-v2');
-    expect(claimed.message).toMatchObject({ id: sent.data!.messageId, selection: exact });
-  });
+  for (const protocol of [undefined, 'codex-v1', 'selection-v2']) {
+    it(`fails a queued v2 turn and releases its thread on a ${protocol ?? 'plain'} poll without models`, async () => {
+      const { asOwner, agent, apiKey } = await setup();
+      await claim(apiKey, 'selection-v2');
+      const sent = await sendSelected(asOwner, agent.id, exact);
+      const { messageId, threadId } = sent.data!;
+      const chat = asOwner.projects({ projectKey: 'MKT' })['ai-agents']({ agentId: agent.id }).chat;
+      const models = protocol === 'selection-v2' ? { ...catalog, models: [] } : null;
+      expect(await claim(apiKey, protocol, models)).toEqual({
+        status: 200,
+        header: null,
+        message: null,
+      });
+      expect((await chat({ messageId }).events.get()).data).toMatchObject({
+        status: 'failed',
+        error: 'The runner no longer offers the selected chat settings',
+      });
+      const next = await chat.post({ threadId, prompt: 'Next question' });
+      const claimed = await claim(apiKey);
+      expect(claimed.message?.id).toBe(next.data!.messageId);
+      expect(claimed.message?.selection).toBeUndefined();
+    });
+  }
 
   it('completes the turn only after a matching receipt sent on its own', async () => {
     const { asOwner, agent, apiKey, asRunner } = await setup();
     await claim(apiKey, 'selection-v2');
     await sendSelected(asOwner, agent.id, exact);
-    const { message } = await claim(apiKey, 'selection-v2');
+    const { message, header } = await claim(apiKey, 'selection-v2');
+    expect(header).toBe('selection-v2');
+    expect(message?.selection).toEqual(exact);
     const turn = asRunner['agent-chats']({ messageId: message!.id });
 
     const mixed = await turn.events.post({

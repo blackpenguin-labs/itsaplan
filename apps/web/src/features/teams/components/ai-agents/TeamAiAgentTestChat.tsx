@@ -35,7 +35,7 @@ export function TeamAiAgentTestChat({ agent, projectKey }: { agent: AiAgent; pro
                 {agent.name}
               </span>
             </span>
-            <ChatSelection {...choice} compact />
+            <ChatSelection {...choice} />
           </>
         )
       }

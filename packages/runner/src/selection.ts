@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process';
 import { CATALOG_LIMIT, validCatalog, type Catalog } from '@repo/agent-tools/chat-selection';
 import type { RunnerConfig } from './config';
-import { childEnv, killGroup } from './execute';
+import { childEnv, killGroup, WRAPPER_AGENT } from './execute';
 
 export async function readCatalog(
   config: RunnerConfig,
   agent: string,
 ): Promise<Catalog | undefined> {
-  if (!config.selectionWrapper || !agent) return;
+  if (!config.selectionWrapper || !WRAPPER_AGENT.test(agent)) return;
   try {
     const child = spawn('python3', ['-I', config.selectionWrapper, '--chat-catalog', agent], {
       cwd: config.cwd,
@@ -42,7 +42,7 @@ export async function readCatalog(
     const line = new TextDecoder('utf-8', { fatal: true }).decode(output).replace(/\r?\n$/, '');
     if (/[\r\n]/.test(line)) return;
     const catalog: unknown = JSON.parse(line);
-    if (validCatalog(catalog, agent) && catalog.models.length) return catalog;
+    if (validCatalog(catalog, agent)) return catalog;
   } catch {
     // A wrapper without a usable catalog can still answer plain chat.
   }

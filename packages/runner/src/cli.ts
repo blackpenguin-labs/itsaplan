@@ -106,11 +106,6 @@ async function poll(state: State, config: RunnerConfig): Promise<void> {
     `running ${config.agent ?? 'the configured command'}, polling ${config.url} every ` +
       `${config.pollIntervalMs}ms, up to ${config.concurrency} at once`,
   );
-  const refresh =
-    config.selectionWrapper &&
-    setInterval(() => {
-      void client.refreshCatalog();
-    }, 10 * 60_000);
   let chatSupported = true;
   await Promise.all([
     drain<Run>(
@@ -146,9 +141,7 @@ async function poll(state: State, config: RunnerConfig): Promise<void> {
       (message) => handleChat(config, client, log, message),
       () => Promise.resolve(chatSupported),
     ),
-  ]).finally(() => {
-    if (refresh) clearInterval(refresh);
-  });
+  ]);
 }
 
 // The agents that listen on one port share its server, which tells them apart by the
