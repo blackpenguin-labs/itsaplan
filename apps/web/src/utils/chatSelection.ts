@@ -37,23 +37,22 @@ function resolved({ model, effort }: Applied) {
   return effort && model ? model.replaceAll('{effort}', effort) : model;
 }
 
-export function confirmed(
-  value: unknown,
-  request: Selection,
-  messageId: number,
-  defaults?: Applied,
-): Applied | null {
+export function confirmed(value: unknown, request: Selection, messageId: number): Applied | null {
   const ack = value as Applied & Selection & { messageId: number };
-  const expected = request.mode === 'exact' ? request : defaults;
   if (
-    !expected ||
     ack?.messageId !== messageId ||
     Object.keys(ack).length !== 6 ||
     ack.agent !== request.agent ||
     ack.version !== request.version ||
     ack.mode !== request.mode ||
-    ack.model !== resolved(expected) ||
-    ack.effort !== expected.effort
+    (ack.model !== null && typeof ack.model !== 'string') ||
+    (ack.effort !== null && typeof ack.effort !== 'string')
+  )
+    return null;
+  // The API checks reset receipts against the default captured when the turn was sent.
+  if (
+    request.mode === 'exact' &&
+    (ack.model !== resolved(request) || ack.effort !== request.effort)
   )
     return null;
   return { model: ack.model, effort: ack.effort };

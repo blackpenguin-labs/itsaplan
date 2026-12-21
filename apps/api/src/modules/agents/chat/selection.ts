@@ -1,5 +1,5 @@
 import { agentChatCatalog, db } from '@repo/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   CATALOG_LIMIT,
   LEGACY_PROTOCOL,
@@ -39,18 +39,6 @@ export async function advertise(
     .values({ agentId: agent.id, catalog, expiresAt })
     .onConflictDoUpdate({ target: agentChatCatalog.agentId, set: { catalog, expiresAt } });
   return { version: catalog.models.length ? 2 : 0, catalog };
-}
-
-export async function refreshCatalog(agent: RunnerAgent) {
-  await db
-    .update(agentChatCatalog)
-    .set({ expiresAt })
-    .where(
-      and(
-        eq(agentChatCatalog.agentId, agent.id),
-        sql`${agentChatCatalog.catalog}->>'agent' = ${agent.username}`,
-      ),
-    );
 }
 
 // Keep the reset target immutable even if a different catalog arrives during the turn.

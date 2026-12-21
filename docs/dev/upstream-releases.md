@@ -51,7 +51,9 @@ database for the step. A `DATABASE_URL` passed from the shell takes precedence o
    Run the command from the PR commit against the same database.
 
 After each case, verify the `agent_chat_message.selection` column, the `keep_chat_selection()`
-function, and the `keep_chat_selection` trigger on `agent_chat_message`.
+function, and the `keep_chat_selection` trigger on `agent_chat_message`. For fork migration
+`0253_chat_catalog`, verify the `agent_chat_catalog` table has the `catalog` and `expires_at`
+columns and that its `agent_id` primary key references `ai_agent(id)` with `ON DELETE CASCADE`.
 
 After both cases, match each journal entry's `when` to a `created_at` in its table.
 

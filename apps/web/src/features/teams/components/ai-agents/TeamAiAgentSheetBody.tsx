@@ -23,8 +23,16 @@ export function TeamAiAgentSheetBody({ initialAgent }: { initialAgent: AiAgent |
   const agents = useAiAgentsQuery(teamId).data ?? [];
   const selected = initialAgent ?? createdAgent;
   const agent = agents.find((a) => a.id === selected?.id) ?? selected;
-  const chatProject = agent?.projects[0];
   const KindIcon = agent ? AGENT_KIND_ICON[agent.kind] : Bot;
+  const emptyChat = (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+      <MessageSquare className="size-5 text-muted-foreground" />
+      <p className="text-sm font-medium">{t('testChat')}</p>
+      <p className="max-w-xs text-xs text-muted-foreground">
+        {agent ? t('chatNeedsProject') : t('chatNeedsAgent')}
+      </p>
+    </div>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -69,16 +77,10 @@ export function TeamAiAgentSheetBody({ initialAgent }: { initialAgent: AiAgent |
         </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col">
-          {agent && chatProject ? (
-            <TeamAiAgentTestChat agent={agent} projectKey={chatProject.ref} />
+          {agent ? (
+            <TeamAiAgentTestChat key={agent.id} agent={agent} empty={emptyChat} />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-              <MessageSquare className="size-5 text-muted-foreground" />
-              <p className="text-sm font-medium">{t('testChat')}</p>
-              <p className="max-w-xs text-xs text-muted-foreground">
-                {agent ? t('chatNeedsProject') : t('chatNeedsAgent')}
-              </p>
-            </div>
+            emptyChat
           )}
         </div>
       </div>
