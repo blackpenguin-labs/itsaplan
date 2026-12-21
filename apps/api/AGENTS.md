@@ -37,6 +37,7 @@
   with no body; `set.status = 201` on create.
 - New feature: `.use()` it in `planner.ts` and register its tag in the swagger
   `documentation.tags` list in `app.ts`.
+- Regenerate the OpenAPI file with `bun --filter=api run openapi:export` from the repository root.
 
 ## Error model
 
