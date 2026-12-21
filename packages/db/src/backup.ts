@@ -10,8 +10,8 @@
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Sql } from 'postgres';
-import { CORE_TABLE, lastApplied, type JournalEntry } from './migration-journals';
 
+export const CORE_TABLE = '__drizzle_migrations';
 export const BACKUP_DIR = process.env.BACKUP_DIR || '/backups';
 
 // A value that is not a positive number falls back to the default rather than
@@ -28,6 +28,23 @@ export interface BackupResult {
   expiresAt: string;
   // The migrations the dump was taken in front of, newest last.
   migrations: string[];
+}
+
+export interface JournalEntry {
+  when: number;
+  tag: string;
+}
+
+export async function lastApplied(sql: Sql, table: string): Promise<string | null> {
+  // The migration table does not exist until Drizzle runs for the first time.
+  const [found] = await sql<{ exists: boolean }[]>`
+    select to_regclass(${`drizzle.${table}`}) is not null as exists
+  `;
+  if (!found?.exists) return null;
+  const [applied] = await sql<{ last: string | null }[]>`
+    select max(created_at)::text as last from drizzle.${sql(table)}
+  `;
+  return applied?.last ?? null;
 }
 
 // The migrations drizzle is about to apply: the journal entries newer than the last

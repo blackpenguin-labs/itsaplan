@@ -32,9 +32,8 @@
 - When migrations are pending on an existing database, `migrate.ts` runs `pg_dump` into
   `BACKUP_DIR` (default `/backups`) before it applies them. A failed dump stops the run, and no
   migration is applied.
-- Migrations run without a dump in three cases: on a new database, with
-  `SKIP_PRE_MIGRATION_BACKUP=1`, and through `bun run db:migrate`, which uses drizzle-kit and
-  skips `migrate.ts`, so it also takes no lock.
+- Migrations run without a dump on a new database or with `SKIP_PRE_MIGRATION_BACKUP=1`.
+  `bun run db:migrate` runs `migrate.ts` with the root `.env` and sets that flag.
 - Where the dump is stored:
   - Compose: the `db-backups` volume, mounted on the `migrate` service only.
   - Helm: the `backups` volume of the api pods. It is an `emptyDir`, lost with the pod, unless

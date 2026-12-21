@@ -65,17 +65,26 @@ Explain extra rows in the PR. Resolve missing values before merging.
 
 #### Repair a legacy chat selection record
 
-A `0252_chat_selection` row in `drizzle.__drizzle_migrations` can cause Drizzle to skip
-upstream entries with older timestamps. The migration runner leaves that row in place.
+The migrator stops when `drizzle.__drizzle_migrations` contains the legacy `0252_chat_selection`
+row. Drizzle would skip upstream entries with timestamps older than that row.
 
 1. Stop the apps and take a database backup.
-2. Match the row's `created_at` of `1797798980162` and its `hash` to the SHA-256 of
-   `packages/db/drizzle-build/0252_chat_selection.sql`.
+2. Verify that the row with `created_at = 1797798980162` has the hash in step 4. Drizzle computes
+   the SHA-256 of `packages/db/drizzle-build/0252_chat_selection.sql`.
 3. If the upstream table has a later upstream timestamp than any missing entry, restore a backup
-   from before the first skipped upgrade. Check the restored journal before continuing.
-4. Delete the matching fork row from `drizzle.__drizzle_migrations` if it is present. Keep the
-   chat selection column, function and trigger. Check that the newest remaining upstream row
-   precedes every missing upstream entry.
+   from before the first skipped upgrade. A restore loses all data written since that backup.
+   The maintainer decides whether to restore. Before continuing, compare the restored
+   `drizzle.__drizzle_migrations` table with the upstream journal for missing entries.
+4. If the fork row is present, run the following SQL and verify that PostgreSQL reports `DELETE 1`.
+   Keep the chat selection column, function and trigger. Check that the newest remaining upstream
+   row precedes every missing upstream entry.
+
+   ```sql
+   DELETE FROM drizzle.__drizzle_migrations
+   WHERE created_at = 1797798980162
+     AND hash = '78cca5e25f935e51cbec3b374e939003169fb3c3e753763b586a94431487e419';
+   ```
+
 5. Run the migration step from the fixed image. Verify both journals against their tables before
    restarting the apps.
 
@@ -106,7 +115,14 @@ bun --cwd=packages/runner pm pack --ignore-scripts --destination "$pack_dir"
    and confirm the run used the merge commit before taking the image digests from its summary.
 3. Prepare a separate deployment change containing only the new image digest pins. Get maintainer
    approval for the change.
-4. Back up the database immediately before deploying the approved change.
+4. Before the first deployment of an image with the separate fork journal, check the deployed database.
+   If the query returns a row, follow the [legacy record repair](#repair-a-legacy-chat-selection-record).
+
+   ```sql
+   SELECT created_at, hash FROM drizzle.__drizzle_migrations WHERE created_at = 1797798980162;
+   ```
+
+5. Back up the database immediately before deploying the approved change.
 
 ## Roll back
 
@@ -116,5 +132,6 @@ after the backup was taken.
 
 For the chat selection journal change, the previous fork image can use the chat selection schema.
 If its migration step runs with an upstream timestamp below `1797798980162`, it reruns the
-idempotent SQL and records it in the upstream table. Apply the legacy record repair before
-upgrading again if the rollback writes that row.
+idempotent SQL and records it in the upstream table. If the rollback writes that row, the next
+upgrade stops with `Upstream migrations would be skipped.` Follow the
+[legacy record repair](#repair-a-legacy-chat-selection-record) before upgrading again.

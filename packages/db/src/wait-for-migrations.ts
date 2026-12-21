@@ -2,7 +2,8 @@
 // holds every migration of this release. The api pods' migrate init container applies
 // them; this one only waits, so the dump stays with the api pods.
 import postgres from 'postgres';
-import { lastApplied, migrationJournals, readJournal } from './migration-journals';
+import { lastApplied } from './backup';
+import { migrationJournals, readJournal } from './migration-journals';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import postgres, { type Sql } from 'postgres';
@@ -8,6 +9,7 @@ const source = join(import.meta.dir, '..');
 const coreFolder = join(source, '../drizzle');
 const buildFolder = join(source, '../drizzle-build');
 const migrationTimeoutMs = 30_000;
+const testTimeoutMs = migrationTimeoutMs + 5_000;
 const { when, tag } = readJournal(buildFolder).entries.find((entry) =>
   entry.tag.endsWith('_chat_selection'),
 )!;
@@ -57,7 +59,7 @@ describe('chat selection migration', () => {
     await sql?.end();
     if (admin) {
       try {
-        await admin`drop database if exists ${admin(name)}`;
+        await admin`drop database if exists ${admin(name)} with (force)`;
       } finally {
         await admin.end();
       }
@@ -65,7 +67,7 @@ describe('chat selection migration', () => {
     if (scratch) await rm(scratch, { recursive: true, force: true });
   });
 
-  function runScript(script: string, coreOnly = false) {
+  function runScript(script: string, { coreOnly = false, skipBackup = true } = {}) {
     return Bun.spawn([process.execPath, '--no-env-file', script], {
       env: {
         DATABASE_URL: url.toString(),
@@ -73,7 +75,7 @@ describe('chat selection migration', () => {
         PGPORT: process.env.PGPORT,
         PGUSER: process.env.PGUSER,
         BACKUP_DIR: scratch,
-        SKIP_PRE_MIGRATION_BACKUP: '1',
+        SKIP_PRE_MIGRATION_BACKUP: skipBackup ? '1' : '0',
         ...(coreOnly ? { BUILD_MIGRATIONS_DIR: '' } : {}),
       },
       stdout: 'pipe',
@@ -83,7 +85,7 @@ describe('chat selection migration', () => {
   }
 
   async function migrate(src = source, coreOnly = false) {
-    const proc = runScript(join(src, 'migrate.ts'), coreOnly);
+    const proc = runScript(join(src, 'migrate.ts'), { coreOnly });
     const [exit, , stderr] = await Promise.all([
       proc.exited,
       proc.stdout.text(),
@@ -111,7 +113,7 @@ describe('chat selection migration', () => {
       );
       await expectRecorded();
     },
-    migrationTimeoutMs,
+    testTimeoutMs,
   );
 
   it(
@@ -135,13 +137,50 @@ describe('chat selection migration', () => {
       await migrate(stagedSrc, true);
       expect((await shape(sql)).columns).toBeNull();
 
+      const { hash } = readMigrationFiles({ migrationsFolder: buildFolder }).find(
+        (migration) => migration.folderMillis === when,
+      )!;
+      const migration = await Bun.file(join(buildFolder, `${tag}.sql`)).text();
+      await sql.unsafe(migration).simple();
+      await sql`
+        insert into drizzle.__drizzle_migrations (created_at, hash) values (${when}, ${hash})
+      `;
+      const before = await shape(sql);
+      const upstreamRows = await sql`select * from drizzle.__drizzle_migrations order by id`;
+      const proc = runScript(join(stagedSrc, 'migrate.ts'), { skipBackup: false });
+      const [exit, stdout, stderr] = await Promise.all([
+        proc.exited,
+        proc.stdout.text(),
+        proc.stderr.text(),
+      ]);
+      expect(stderr).toContain(
+        'Legacy chat selection row (created_at = 1797798980162) in drizzle.__drizzle_migrations. ' +
+          'Upstream migrations would be skipped. See "Repair a legacy chat selection record" in docs/dev/upstream-releases.md.',
+      );
+      expect(exit).toBe(1);
+      expect(stdout).not.toContain('Backing up the database');
+      expect(stdout).not.toContain('Running migrations');
+      expect(await shape(sql)).toEqual(before);
+      expect(await sql`select * from drizzle.__drizzle_migrations order by id`).toEqual(
+        upstreamRows,
+      );
+      const [build] = await sql`select to_regclass('drizzle.__build_migrations') as relation`;
+      expect(build?.relation).toBeNull();
+
+      const deleted = await sql`
+        delete from drizzle.__drizzle_migrations where created_at = ${when} and hash = ${hash}
+      `;
+      expect(deleted.count).toBe(1);
+
       const waiter = runScript(join(stagedSrc, 'wait-for-migrations.ts'));
       const output = waiter.stdout.getReader();
+      const waiterError = waiter.stderr.text();
       try {
         const { value } = await output.read();
+        if (!value) throw new Error(await waiterError);
         expect(new TextDecoder().decode(value)).toContain('Waiting for the database migrations');
         await migrate(stagedSrc);
-        expect(await waiter.exited).toBe(0);
+        if ((await waiter.exited) !== 0) throw new Error(await waiterError);
       } finally {
         waiter.kill();
         await waiter.exited;
@@ -174,7 +213,7 @@ describe('chat selection migration', () => {
       expect(upstream).toEqual({ relation: 'test_upgrade', latest: String(upgrade.when) });
       await expectRecorded();
     },
-    3 * migrationTimeoutMs,
+    4 * testTimeoutMs,
   );
 
   it(
@@ -189,6 +228,6 @@ describe('chat selection migration', () => {
       expect(await shape(sql)).toEqual(before);
       await expectRecorded();
     },
-    2 * migrationTimeoutMs,
+    2 * testTimeoutMs,
   );
 });
