@@ -6,7 +6,7 @@ web with shadcn/ui, better-auth, Drizzle + PostgreSQL.
 ## Fork rules
 
 This repository is a public fork of It's a Plan (upstream: croffasia/itsaplan).
-Branch `homelab` carries this fork's changes and is the base for every pull request.
+Branch `custom` carries this fork's changes and is the base for every pull request.
 `main` mirrors upstream; never commit to it.
 
 ### Everything here is public
@@ -28,7 +28,7 @@ Check your diff and your PR text for these items before you open a pull request.
 ### Keep the fork mergeable
 
 - Prefer small, additive changes that follow the conventions in this file, so upstream
-  releases can be merged into `homelab` with few conflicts.
+  releases can be merged into `custom` with few conflicts.
 - Do not reformat or reorganise upstream code you do not need to touch.
 - Write commit messages, PR text and code comments in English.
 
