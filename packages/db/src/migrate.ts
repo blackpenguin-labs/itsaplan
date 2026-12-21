@@ -1,17 +1,16 @@
 // Programmatic migration runner — used on api container startup
-// (drizzle-kit is not needed in production, only the generated SQL in ./drizzle).
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import {
+  CORE_TABLE,
   pendingMigrations,
   pruneBackups,
   recordBackup,
   recordMigrationRun,
   writeBackup,
 } from './backup';
+import { migrationJournals, readJournal } from './migration-journals';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -22,15 +21,6 @@ if (!connectionString) {
 // which would release the migration lock below while a long pg_dump is still running.
 const migrationClient = postgres(connectionString, { max: 1, max_lifetime: null });
 const db = drizzle(migrationClient);
-
-const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url));
-
-// A build's own tables, kept apart from the core's: its migrations folder, applied after
-// the core's under the same lock and backup, with a bookkeeping table of its own.
-const buildFolder = process.env.BUILD_MIGRATIONS_DIR;
-const BUILD_TABLE = '__build_migrations';
-const readJournal = (folder: string) =>
-  JSON.parse(readFileSync(`${folder}/meta/_journal.json`, 'utf8'));
 
 // Compose orders the api behind a healthy postgres, but a platform without that
 // guarantee (Railway, plain `docker run`) starts both at once and the first
@@ -62,18 +52,32 @@ if (!locked) {
   await migrationClient`select pg_advisory_lock(${MIGRATION_LOCK_KEY})`;
 }
 
+const [{ exists: hasCoreTable }] = await migrationClient<{ exists: boolean }[]>`
+  select to_regclass(${`drizzle.${CORE_TABLE}`}) is not null as exists
+`;
+if (hasCoreTable) {
+  const [legacy] = await migrationClient`
+    select 1 from drizzle.${migrationClient(CORE_TABLE)} where created_at = 1797798980162 limit 1
+  `;
+  if (legacy) {
+    throw new Error(
+      'Legacy chat selection row (created_at = 1797798980162) in drizzle.__drizzle_migrations. ' +
+        'Upstream migrations would be skipped. See "Repair a legacy chat selection record" in docs/dev/upstream-releases.md.',
+    );
+  }
+}
+
 // A dump of the database as this release found it, so an operator who has to go back
 // to the previous release has something to restore. Taken before anything is applied,
 // and a failure stops the startup: a migration that runs without one cannot be undone.
-// SKIP_PRE_MIGRATION_BACKUP=1 is for an operator who backs up by other means, and is
-// what `db:migrate:test` sets — BACKUP_DIR is a path only the api container has, and
-// a test database that is truncated between tests has nothing to go back to.
-const pending = [
-  ...(await pendingMigrations(migrationClient, readJournal(migrationsFolder))),
-  ...(buildFolder
-    ? await pendingMigrations(migrationClient, readJournal(buildFolder), BUILD_TABLE)
-    : []),
-];
+// The local migration commands set SKIP_PRE_MIGRATION_BACKUP=1 because BACKUP_DIR
+// is mounted in the migration container.
+const pending: string[] = [];
+for (const { migrationsFolder, migrationsTable } of migrationJournals) {
+  pending.push(
+    ...(await pendingMigrations(migrationClient, readJournal(migrationsFolder), migrationsTable)),
+  );
+}
 const skipBackup = process.env.SKIP_PRE_MIGRATION_BACKUP === '1';
 let backup = null;
 
@@ -92,10 +96,12 @@ if (pending.length > 0 && !skipBackup) {
 }
 
 console.log('⏳ Running migrations...');
-await migrate(db, { migrationsFolder });
-if (buildFolder) await migrate(db, { migrationsFolder: buildFolder, migrationsTable: BUILD_TABLE });
+// Fork migrations can depend on the upstream schema.
+for (const journal of migrationJournals) await migrate(db, journal);
+// Save the journal tags for the upgrade report after both journals succeed.
 if (pending.length > 0) await recordMigrationRun(migrationClient, pending);
 if (backup) await recordBackup(migrationClient, backup);
+// Keep the available backups until the upgrade succeeds.
 const removed = await pruneBackups();
 if (removed > 0) console.log(`🧹 Removed ${removed} backup(s) past the retention window`);
 await migrationClient.end();

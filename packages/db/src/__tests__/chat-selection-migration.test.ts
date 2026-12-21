@@ -1,19 +1,27 @@
-import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
-import { db } from '../client';
+import postgres, { type Sql } from 'postgres';
+import { readJournal } from '../migration-journals';
 
-const statements = readFileSync(
-  join(import.meta.dir, '../../drizzle/0252_chat_selection.sql'),
-  'utf8',
-)
-  .split('--> statement-breakpoint')
-  .map((s) => s.trim())
-  .filter(Boolean);
+const source = join(import.meta.dir, '..');
+const coreFolder = join(source, '../drizzle');
+const buildFolder = join(source, '../drizzle-build');
+const migrationTimeoutMs = 30_000;
+const testTimeoutMs = migrationTimeoutMs + 5_000;
+const { when, tag } = readJournal(buildFolder).entries.find((entry) =>
+  entry.tag.endsWith('_chat_selection'),
+)!;
+const core = readJournal(coreFolder).entries;
+const v2Journal = {
+  version: '7',
+  dialect: 'postgresql',
+  entries: core.filter((entry) => entry.when <= 1797520206967),
+};
 
-async function shape() {
-  const rows = await db.execute<Record<string, unknown>>(sql`
+async function shape(sql: Sql) {
+  const [row] = await sql<Record<string, unknown>[]>`
     SELECT
       (SELECT array_agg(format_type(atttypid, atttypmod)) FROM pg_attribute
         WHERE attrelid = 'agent_chat_message'::regclass AND attname = 'selection'
@@ -25,17 +33,201 @@ async function shape() {
         WHERE proname = 'keep_chat_selection') AS functions,
       (SELECT array_agg(oid || ':' || tgenabled::text || ':' || pg_get_triggerdef(oid)) FROM pg_trigger
         WHERE tgrelid = 'agent_chat_message'::regclass AND tgname = 'keep_chat_selection') AS triggers
-  `);
-  return rows[0]!;
+  `;
+  return row!;
 }
 
 describe('chat selection migration', () => {
-  it('is a no-op on a database that already has the column and trigger', async () => {
-    const before = await shape();
-    for (const objects of Object.values(before)) expect(objects).toHaveLength(1);
-    for (let run = 0; run < 2; run++) {
-      for (const statement of statements) await db.execute(sql.raw(statement));
-    }
-    expect(await shape()).toEqual(before);
+  let admin: Sql;
+  let sql: Sql;
+  let name: string;
+  let url: URL;
+  let scratch: string;
+
+  beforeEach(async () => {
+    url = new URL(process.env.DATABASE_URL!);
+    if (!url.pathname.includes('test')) throw new Error('Expected a dedicated test database');
+    name = `migration_test_${crypto.randomUUID().replaceAll('-', '')}`;
+    scratch = await mkdtemp(join(import.meta.dir, '.migrations-'));
+    admin = postgres(url.toString(), { max: 1 });
+    await admin`create database ${admin(name)}`;
+    url.pathname = name;
+    sql = postgres(url.toString(), { max: 1 });
   });
+
+  afterEach(async () => {
+    await sql?.end();
+    if (admin) {
+      try {
+        await admin`drop database if exists ${admin(name)} with (force)`;
+      } finally {
+        await admin.end();
+      }
+    }
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  });
+
+  function runScript(script: string, { coreOnly = false, skipBackup = true } = {}) {
+    return Bun.spawn([process.execPath, '--no-env-file', script], {
+      env: {
+        DATABASE_URL: url.toString(),
+        PGHOST: process.env.PGHOST,
+        PGPORT: process.env.PGPORT,
+        PGUSER: process.env.PGUSER,
+        BACKUP_DIR: scratch,
+        SKIP_PRE_MIGRATION_BACKUP: skipBackup ? '1' : '0',
+        ...(coreOnly ? { BUILD_MIGRATIONS_DIR: '' } : {}),
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+      signal: AbortSignal.timeout(migrationTimeoutMs),
+    });
+  }
+
+  async function migrate(src = source, coreOnly = false) {
+    const proc = runScript(join(src, 'migrate.ts'), { coreOnly });
+    const [exit, , stderr] = await Promise.all([
+      proc.exited,
+      proc.stdout.text(),
+      proc.stderr.text(),
+    ]);
+    if (exit !== 0) throw new Error(stderr);
+  }
+
+  async function expectRecorded() {
+    const upstream = await sql`select created_at::text from drizzle.__drizzle_migrations`;
+    expect(upstream).not.toContainEqual({ created_at: String(when) });
+    const build = await sql`select created_at::text from drizzle.__build_migrations`;
+    expect(build).toContainEqual({ created_at: String(when) });
+  }
+
+  it(
+    'migrates an empty database with the bundled journal by default',
+    async () => {
+      await migrate();
+      for (const objects of Object.values(await shape(sql))) expect(objects).toHaveLength(1);
+      const upstream =
+        await sql`select created_at::text from drizzle.__drizzle_migrations order by created_at::bigint`;
+      expect(upstream.map((row) => row.created_at)).toEqual(
+        core.map((entry) => String(entry.when)),
+      );
+      await expectRecorded();
+    },
+    testTimeoutMs,
+  );
+
+  it(
+    'upgrades upstream v2.0.0, releases the waiter and applies an older upstream timestamp',
+    async () => {
+      const stagedSrc = join(scratch, 'src');
+      const stagedCore = join(scratch, 'drizzle');
+      const journalPath = join(stagedCore, 'meta/_journal.json');
+      await mkdir(stagedSrc);
+      await mkdir(join(stagedCore, 'meta'), { recursive: true });
+      await Promise.all([
+        ...['migrate.ts', 'backup.ts', 'migration-journals.ts', 'wait-for-migrations.ts'].map(
+          (file) => copyFile(join(source, file), join(stagedSrc, file)),
+        ),
+        ...v2Journal.entries.map(({ tag: coreTag }) =>
+          symlink(join(coreFolder, `${coreTag}.sql`), join(stagedCore, `${coreTag}.sql`)),
+        ),
+        symlink(buildFolder, join(scratch, 'drizzle-build')),
+        Bun.write(journalPath, JSON.stringify(v2Journal)),
+      ]);
+      await migrate(stagedSrc, true);
+      expect((await shape(sql)).columns).toBeNull();
+
+      const { hash } = readMigrationFiles({ migrationsFolder: buildFolder }).find(
+        (migration) => migration.folderMillis === when,
+      )!;
+      const migration = await Bun.file(join(buildFolder, `${tag}.sql`)).text();
+      await sql.unsafe(migration).simple();
+      await sql`
+        insert into drizzle.__drizzle_migrations (created_at, hash) values (${when}, ${hash})
+      `;
+      const before = await shape(sql);
+      const upstreamRows = await sql`select * from drizzle.__drizzle_migrations order by id`;
+      const proc = runScript(join(stagedSrc, 'migrate.ts'), { skipBackup: false });
+      const [exit, stdout, stderr] = await Promise.all([
+        proc.exited,
+        proc.stdout.text(),
+        proc.stderr.text(),
+      ]);
+      expect(stderr).toContain(
+        'Legacy chat selection row (created_at = 1797798980162) in drizzle.__drizzle_migrations. ' +
+          'Upstream migrations would be skipped. See "Repair a legacy chat selection record" in docs/dev/upstream-releases.md.',
+      );
+      expect(exit).toBe(1);
+      expect(stdout).not.toContain('Backing up the database');
+      expect(stdout).not.toContain('Running migrations');
+      expect(await shape(sql)).toEqual(before);
+      expect(await sql`select * from drizzle.__drizzle_migrations order by id`).toEqual(
+        upstreamRows,
+      );
+      const [build] = await sql`select to_regclass('drizzle.__build_migrations') as relation`;
+      expect(build?.relation).toBeNull();
+
+      const deleted = await sql`
+        delete from drizzle.__drizzle_migrations where created_at = ${when} and hash = ${hash}
+      `;
+      expect(deleted.count).toBe(1);
+
+      const waiter = runScript(join(stagedSrc, 'wait-for-migrations.ts'));
+      const output = waiter.stdout.getReader();
+      const waiterError = waiter.stderr.text();
+      try {
+        const { value } = await output.read();
+        if (!value) throw new Error(await waiterError);
+        expect(new TextDecoder().decode(value)).toContain('Waiting for the database migrations');
+        await migrate(stagedSrc);
+        if ((await waiter.exited) !== 0) throw new Error(await waiterError);
+      } finally {
+        waiter.kill();
+        await waiter.exited;
+        await output.cancel();
+      }
+      for (const objects of Object.values(await shape(sql))) expect(objects).toHaveLength(1);
+      await expectRecorded();
+
+      const upgrade = {
+        idx: v2Journal.entries.length,
+        version: '7',
+        when: 1797591504802,
+        tag: '0252_test_upgrade',
+        breakpoints: true,
+      };
+      expect(upgrade.when).toBeLessThan(when);
+      await Bun.write(
+        join(stagedCore, `${upgrade.tag}.sql`),
+        'create table test_upgrade (id int);',
+      );
+      await Bun.write(
+        journalPath,
+        JSON.stringify({ ...v2Journal, entries: [...v2Journal.entries, upgrade] }),
+      );
+      await migrate(stagedSrc);
+      const [upstream] = await sql`
+      select to_regclass('test_upgrade')::text as relation,
+        (select max(created_at)::text from drizzle.__drizzle_migrations) as latest
+    `;
+      expect(upstream).toEqual({ relation: 'test_upgrade', latest: String(upgrade.when) });
+      await expectRecorded();
+    },
+    4 * testTimeoutMs,
+  );
+
+  it(
+    'records the migration and preserves existing schema objects',
+    async () => {
+      await migrate(source, true);
+      const migration = await Bun.file(join(buildFolder, `${tag}.sql`)).text();
+      await sql.unsafe(migration).simple();
+      const before = await shape(sql);
+      for (const objects of Object.values(before)) expect(objects).toHaveLength(1);
+      await migrate();
+      expect(await shape(sql)).toEqual(before);
+      await expectRecorded();
+    },
+    2 * testTimeoutMs,
+  );
 });

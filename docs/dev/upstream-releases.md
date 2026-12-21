@@ -8,9 +8,20 @@ Use one task per published upstream release tag. Skip prereleases and merges fro
    or force-push `custom`.
 2. Keep upstream's version in conflicts unless it removes a fork change.
    Preserve every upstream migration and its number in `packages/db/drizzle`, including `meta`.
-   Resolve duplicate migration numbers and reconcile the journal order.
 3. Open one PR against `custom`. List every conflict and its resolution in the PR.
-   Include duplicate migration numbers and changes to the journal order.
+
+## Add a fork migration
+
+Fork migrations use `packages/db/drizzle-build` and `drizzle.__build_migrations`. The migrator
+applies that journal after the upstream journal. `BUILD_MIGRATIONS_DIR` selects a replacement
+journal. An empty value disables the build journal.
+
+1. Write the SQL in `packages/db/drizzle-build`. `bun run db:generate` targets upstream's
+   `packages/db/drizzle`.
+2. Append an entry to `packages/db/drizzle-build/meta/_journal.json`. Increment `idx` and use
+   a `when` in Unix milliseconds greater than the last build entry. Set `tag` to the SQL filename
+   without `.sql`.
+3. Run `bun run db:migrate:test` and check that the build table records the entry.
 
 ## Check the PR commit
 
@@ -31,24 +42,51 @@ database for the step. A `DATABASE_URL` passed from the shell takes precedence o
 1. **Case A (new database).** Run the command from the PR commit against the first empty database.
 2. **Case B (upgrade).** Run the command from a checkout of `custom` before the merge against the
    second empty database. This creates the previous schema and its migration records without a dump.
+   If the upstream table has a legacy chat selection record, follow the
+   [repair procedure](#repair-a-legacy-chat-selection-record).
    Run the command from the PR commit against the same database.
 
 After each case, verify the `agent_chat_message.selection` column, the `keep_chat_selection()`
 function, and the `keep_chat_selection` trigger on `agent_chat_message`.
 
-On an existing database, Drizzle applies only entries in `packages/db/drizzle/meta/_journal.json`
-whose `when` is newer than the newest `created_at` in `drizzle.__drizzle_migrations`. The run can
-succeed even when Drizzle skips an upstream migration older than the fork's newest applied migration.
+After both cases, match each journal entry's `when` to a `created_at` in its table.
 
-After case B, compare the migrations one by one. A row count is not enough, because a migration that
-ran twice can hide a skipped one. Every `when` in the PR commit's journal must appear as a
-`created_at` in the upgraded database:
+| Journal | Table |
+| --- | --- |
+| `packages/db/drizzle/meta/_journal.json` | `drizzle.__drizzle_migrations` |
+| `packages/db/drizzle-build/meta/_journal.json` | `drizzle.__build_migrations` |
 
 ```sql
-SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at;
+SELECT created_at, hash FROM drizzle.__drizzle_migrations ORDER BY created_at;
+SELECT created_at, hash FROM drizzle.__build_migrations ORDER BY created_at;
 ```
 
-Extra rows are not an error, but explain them in the PR. Resolve missing values before merging.
+Explain extra rows in the PR. Resolve missing values before merging.
+
+#### Repair a legacy chat selection record
+
+The migrator stops when `drizzle.__drizzle_migrations` contains the legacy `0252_chat_selection`
+row. Drizzle would skip upstream entries with timestamps older than that row.
+
+1. Stop the apps and take a database backup.
+2. Verify that the row with `created_at = 1797798980162` has the hash in step 4. Drizzle computes
+   the SHA-256 of `packages/db/drizzle-build/0252_chat_selection.sql`.
+3. If the upstream table has a later upstream timestamp than any missing entry, restore a backup
+   from before the first skipped upgrade. A restore loses all data written since that backup.
+   The maintainer decides whether to restore. Before continuing, compare the restored
+   `drizzle.__drizzle_migrations` table with the upstream journal for missing entries.
+4. If the fork row is present, run the following SQL and verify that PostgreSQL reports `DELETE 1`.
+   Keep the chat selection column, function and trigger. Check that the newest remaining upstream
+   row precedes every missing upstream entry.
+
+   ```sql
+   DELETE FROM drizzle.__drizzle_migrations
+   WHERE created_at = 1797798980162
+     AND hash = '78cca5e25f935e51cbec3b374e939003169fb3c3e753763b586a94431487e419';
+   ```
+
+5. Run the migration step from the fixed image. Verify both journals against their tables before
+   restarting the apps.
 
 ### Build locally
 
@@ -77,10 +115,23 @@ bun --cwd=packages/runner pm pack --ignore-scripts --destination "$pack_dir"
    and confirm the run used the merge commit before taking the image digests from its summary.
 3. Prepare a separate deployment change containing only the new image digest pins. Get maintainer
    approval for the change.
-4. Back up the database immediately before deploying the approved change.
+4. Before the first deployment of an image with the separate fork journal, check the deployed database.
+   If the query returns a row, follow the [legacy record repair](#repair-a-legacy-chat-selection-record).
+
+   ```sql
+   SELECT created_at, hash FROM drizzle.__drizzle_migrations WHERE created_at = 1797798980162;
+   ```
+
+5. Back up the database immediately before deploying the approved change.
 
 ## Roll back
 
 Restore the previous image digests. If a migration is incompatible with the previous version,
 stop the apps before restoring the database backup. Restoring the backup discards data written
 after the backup was taken.
+
+For the chat selection journal change, the previous fork image can use the chat selection schema.
+If its migration step runs with an upstream timestamp below `1797798980162`, it reruns the
+idempotent SQL and records it in the upstream table. If the rollback writes that row, the next
+upgrade stops with `Upstream migrations would be skipped.` Follow the
+[legacy record repair](#repair-a-legacy-chat-selection-record) before upgrading again.

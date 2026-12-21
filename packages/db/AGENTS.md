@@ -19,10 +19,11 @@ Drizzle ORM + `postgres-js` over PostgreSQL. The source of truth for the DB sche
 ## Workflow
 
 1. Edit `schema/app.ts` or `schema/scim.ts`, or regenerate `schema/auth.ts`.
-2. `bun run db:generate`, which writes SQL to `drizzle/`.
+2. `bun run db:generate`, which writes SQL to upstream's `drizzle/`.
 3. `bun run db:migrate`, then `bun run db:migrate:test` for the test DB.
 
 Never `drizzle-kit push`. Every schema change goes through a committed migration.
+Write fork migrations by hand as described in `docs/dev/upstream-releases.md`.
 
 ## Conventions
 

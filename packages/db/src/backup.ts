@@ -11,6 +11,7 @@ import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Sql } from 'postgres';
 
+export const CORE_TABLE = '__drizzle_migrations';
 export const BACKUP_DIR = process.env.BACKUP_DIR || '/backups';
 
 // A value that is not a positive number falls back to the default rather than
@@ -29,16 +30,13 @@ export interface BackupResult {
   migrations: string[];
 }
 
-interface JournalEntry {
+export interface JournalEntry {
   when: number;
   tag: string;
 }
 
-const CORE_TABLE = '__drizzle_migrations';
-
-// The newest row of a drizzle bookkeeping table, or null when the table is missing or
-// empty.
-async function lastApplied(sql: Sql, table: string): Promise<string | null> {
+export async function lastApplied(sql: Sql, table: string): Promise<string | null> {
+  // The migration table does not exist until Drizzle runs for the first time.
   const [found] = await sql<{ exists: boolean }[]>`
     select to_regclass(${`drizzle.${table}`}) is not null as exists
   `;

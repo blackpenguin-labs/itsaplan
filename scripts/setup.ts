@@ -420,10 +420,7 @@ if (mode === 'dev') {
 
   const migrations = p.spinner();
   migrations.start('Applying migrations');
-  // The programmatic runner, not `bun run db:migrate`: drizzle-kit exits 1 without printing
-  // what the database refused, and a failure here is exactly what needs reading.
-  // Its pre-migration dump goes to BACKUP_DIR, a path only the migrate container has, and a
-  // local database the operator recreates at will has nothing to go back to anyway.
+  // Skip the pre-migration dump because BACKUP_DIR is mounted in the migration container.
   process.env.SKIP_PRE_MIGRATION_BACKUP = '1';
   await run('bun', '--env-file=.env', 'packages/db/src/migrate.ts');
   await run('bun', '--env-file=.env.test', 'packages/db/src/migrate.ts');
