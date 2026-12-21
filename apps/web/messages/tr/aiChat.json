@@ -27,13 +27,11 @@
   "removeFavorite": "Favorilerden çıkar",
   "selection": {
     "model": "Model",
-    "noPreference": "Tercih yok",
     "agentDefault": "Ajan varsayılanı",
     "effort": "Çaba",
-    "invalid": "Seçimi kontrol et",
-    "invalidHint": "Seçilen model veya çaba düzeyi kullanılamıyor. Yeniden seçim yapın.",
+    "invalidHint": "Kayıtlı seçim kullanılamıyor. Ajanın varsayılan ayarı kullanılıyor.",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {Düşük} medium {Orta} high {Yüksek} other {{level}}}"
+    "level": "{level, select, low {Düşük} medium {Orta} high {Yüksek} xhigh {Çok yüksek} max {Maksimum} other {{level}}}"
   },
   "noModel": "Model seçilmedi",
   "copySession": "Oturum kimliğini kopyala",

@@ -83,7 +83,14 @@ export default function AgentChatMessage({
           )}
           {message.applied && (
             <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
-              {t('selectionApplied', message.applied)}
+              {t('selectionApplied', {
+                selection: [
+                  message.applied.model ?? tSelection('agentDefault'),
+                  message.applied.effort,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              })}
             </p>
           )}
           {!isUser && (

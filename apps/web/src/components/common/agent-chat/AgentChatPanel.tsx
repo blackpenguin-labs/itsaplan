@@ -44,7 +44,6 @@ export function AgentChatPanel({
   activeTool,
   pending,
   onSend,
-  selectionInvalid,
   onStop,
   onRemovePending,
   onReset,
@@ -63,7 +62,6 @@ export function AgentChatPanel({
   activeTool: string | null;
   pending: PendingMessage[];
   onSend: (prompt: string) => void;
-  selectionInvalid?: boolean;
   onStop: () => void;
   onRemovePending: (id: string) => void;
   onReset?: () => void;
@@ -96,7 +94,7 @@ export function AgentChatPanel({
   const runnerOffline = agent.kind === 'external' && !agent.invocationUrl && !isRunnerOnline(agent);
   // Mirrors the api refusing new messages to an agent out of chat; old threads stay readable.
   const chatDisabled = !agent.chatEnabled;
-  const canSend = !selectionInvalid && input.trim().length > 0 && !runnerOffline && !chatDisabled;
+  const canSend = input.trim().length > 0 && !runnerOffline && !chatDisabled;
   const running = status !== 'ready';
   let placeholder = t('messagePlaceholder', { agent: agent.name });
   if (chatDisabled) placeholder = t('chatDisabled');
@@ -284,8 +282,8 @@ export function AgentChatPanel({
               <InputGroupAddon
                 align="block-end"
                 className={cn(
-                  'gap-0.5 px-1 pb-2 @sm:gap-1 @sm:px-2.5',
-                  compactComposer && '@max-sm:flex-wrap @max-sm:gap-x-0',
+                  'flex-wrap gap-0.5 px-1 pb-2 @sm:gap-1 @sm:px-2.5',
+                  compactComposer && '@max-sm:gap-x-0',
                 )}
                 // The row carries a text cursor, and its own handler focuses an
                 // `input` — this group holds a textarea. A control of the row that

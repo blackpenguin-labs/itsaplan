@@ -1,6 +1,7 @@
 import { request, uploadFile } from '@/lib/api/core/client';
 import { pageQuery, type Page, type PageParams } from '@/lib/api/core/paging';
 import type { PermissionAction, PermissionResource } from '@/lib/api/endpoints/roles';
+import type { ChatCatalog } from '@/utils/chatSelection';
 import type { AvatarResponse } from '@/lib/api/endpoints/avatars';
 
 // One member custom field an agent reacts to, with the seconds its run waits.
@@ -34,6 +35,7 @@ export type ReasoningEffort = 'low' | 'medium' | 'high';
 // (null for internal), and the plaintext key is only returned once, on create and
 // on regenerate.
 export interface AiAgent {
+  chatSelection?: ChatCatalog | null;
   id: number;
   teamId: number;
   // The projects of the team the agent works in. One key reaches every one of them.
@@ -294,6 +296,7 @@ export type ChatAgent = Pick<
   | 'model'
   | 'modelProvider'
   | 'chatEnabled'
+  | 'chatSelection'
   | 'memoryEnabled'
   | 'invocationUrl'
   | 'lastSeenAt'
@@ -303,7 +306,8 @@ export type ChatAgent = Pick<
 
 // An agent to chat with from the home page, chat on or not. `projects` are those where the
 // caller may chat with agents, which are what the chat works in.
-export type HomeChatAgent = Required<ChatAgent>;
+export type HomeChatAgent = ChatAgent &
+  Required<Pick<ChatAgent, 'teamName' | 'workspaceId' | 'workspaceName'>>;
 
 export const listHomeChatAgents = () => request<HomeChatAgent[]>('/ai-agents');
 

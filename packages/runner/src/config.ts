@@ -12,7 +12,7 @@ import { PRESETS, PRESET_NAMES, isPresetName, type Preset, type PresetName } fro
 // that agent runs. Loading a config therefore yields one of these per agent.
 
 export interface RunnerConfig {
-  // What the runner's log lines say this agent is. Empty when only one is configured.
+  // What the runner's log lines say this agent is. Also identifies the agent to its wrapper.
   name: string;
   url: string;
   apiKey: string;
@@ -204,7 +204,7 @@ function merge(shared: Fields, own: Fields): Fields {
 }
 
 function nameOf(entry: Fields, index: number, total: number): string {
-  if (total === 1) return '';
+  if (total === 1) return textOf(entry.name) ?? '';
   return textOf(entry.name) ?? `#${index + 1}`;
 }
 
@@ -301,9 +301,11 @@ export async function loadConfig(
     throw new Error('no agents configured — apiKeys and agents cannot be empty');
   }
   const shared = sharedFields(file, overrides);
-  const configs = entries.map((entry, index) =>
-    configFrom(merge(shared, entry), nameOf(entry, index, entries.length), overrides.args ?? []),
-  );
+  const configs = entries.map((entry, index) => {
+    const fields = merge(shared, entry);
+    const name = nameOf(entries.length === 1 ? fields : entry, index, entries.length);
+    return configFrom(fields, name, overrides.args ?? []);
+  });
   assertSecretsApart(configs);
   return configs;
 }

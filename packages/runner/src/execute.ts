@@ -3,7 +3,14 @@ import { presetOf, type RunnerConfig } from './config';
 import { tail } from './cut';
 import { presetArgv, presetPrompt, usableSession, type Preset } from './presets';
 import { resolveCommand } from './windows';
-import { parseReceipt, RECEIPT_LIMIT, type Receipt, type Selection } from './selection';
+import {
+  CATALOG_LIMIT,
+  validReceipt,
+  type Receipt,
+  type Selection,
+  type Catalog,
+} from '@repo/agent-tools/chat-selection';
+import type { Readable } from 'node:stream';
 
 // Runs one task: the command the preset builds, or the operator's own in a shell, with the
 // task on stdin and its context in the environment. Everything the agent needs beyond the
@@ -22,7 +29,10 @@ export interface Task {
   // A chat turn with a selection runs through the operator's selection wrapper.
   id?: number;
   selection?: Selection;
+  catalog?: Catalog;
 }
+
+export const WRAPPER_AGENT = /^[a-zA-Z0-9._][a-zA-Z0-9._-]{0,63}$/;
 
 export interface Outcome {
   status: 'success' | 'failed';
@@ -35,13 +45,16 @@ const ERROR_LIMIT = 2000;
 // How long the output of a command that was ended on Windows is still read after it exits.
 const OUTPUT_GRACE_MS = 1000;
 
-function childEnv(config: RunnerConfig, task: Task): Record<string, string> {
+export function childEnv(
+  config: RunnerConfig,
+  env: Record<string, string>,
+): Record<string, string> {
   return {
     ...(process.env as Record<string, string>),
     ...config.env,
     ITSAPLAN_URL: config.url,
     ITSAPLAN_API_KEY: config.apiKey,
-    ...task.env,
+    ...env,
     ITSAPLAN_TIMEOUT_MS: String(config.timeoutMs),
   };
 }
@@ -51,7 +64,7 @@ function childEnv(config: RunnerConfig, task: Task): Record<string, string> {
 // in flight. The timeout and a stop then have to kill that group themselves, or a command
 // that is a pipeline leaves its children behind. Windows cannot signal a group, so
 // taskkill ends the process tree instead.
-function killGroup(pid: number): void {
+export function killGroup(pid: number): void {
   if (process.platform === 'win32') {
     // A bare name is looked up in the current directory first, and the agent can write there.
     const taskkill = `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\taskkill.exe`;
@@ -105,12 +118,23 @@ export async function execute(
     applied?: (receipt: Receipt) => Promise<void>;
   } = {},
 ): Promise<Outcome> {
-  const { selection } = task;
+  const { selection, catalog } = task;
+  const agent = catalog?.agent ?? '';
+  if (selection && !WRAPPER_AGENT.test(agent)) {
+    throw new Error('Invalid selection wrapper agent');
+  }
   const preset = selection ? undefined : presetOf(config);
   task = { ...task, sessionId: usableSession(task.sessionId) };
-  const env = childEnv(config, task);
+  const env = childEnv(config, task.env);
   const [bin, args]: [string, string[]] = selection
-    ? ['python3', ['-I', config.selectionWrapper ?? '', '--chat-selection-v1']]
+    ? [
+        'python3',
+        [
+          '-I',
+          config.selectionWrapper ?? '',
+          ...(selection.version === 2 ? ['--chat-selection-v2', agent] : ['--chat-selection-v1']),
+        ],
+      ]
     : spawnArgs(config, preset, task, env);
   // On Windows `detached` would drop the hidden console that windowsHide gives the
   // command, and every console program it starts would open a window.
@@ -130,11 +154,13 @@ export async function execute(
   // Only the wrapper owns fd 3. Neither the prompt nor the CLI's stdout is an acknowledgement.
   let receipt = '';
   if (selection) {
-    const fd3 = child.stdio[3] as NodeJS.ReadableStream;
+    const fd3 = child.stdio[3] as Readable;
+    // A detached descendant can keep fd 3 open. Drain bytes already in the pipe on exit.
+    child.once('exit', () => setImmediate(() => fd3.destroy()));
     fd3.setEncoding('utf8');
     fd3
       .on('data', (chunk: string) => {
-        if (receipt.length <= RECEIPT_LIMIT) receipt += chunk.slice(0, RECEIPT_LIMIT + 1);
+        if (receipt.length <= CATALOG_LIMIT) receipt += chunk.slice(0, CATALOG_LIMIT + 1);
       })
       .on('error', () => {
         receipt = 'invalid';
@@ -193,8 +219,16 @@ export async function execute(
     opts.signal?.removeEventListener('abort', kill);
   }
 
-  if (selection && receipt && receipt.length <= RECEIPT_LIMIT) {
-    const applied = parseReceipt(receipt, task.id ?? NaN, selection);
+  if (selection && receipt && receipt.length <= CATALOG_LIMIT) {
+    let applied: unknown;
+    try {
+      applied = JSON.parse(receipt);
+    } catch {
+      throw new Error('Invalid selection receipt');
+    }
+    if (!validReceipt(applied, task.id ?? NaN, selection, catalog?.default)) {
+      throw new Error('Invalid selection receipt');
+    }
     if (!opts.applied) throw new Error('Selection receipt has no reporter');
     await opts.applied(applied);
   } else if (selection && code === 0) {

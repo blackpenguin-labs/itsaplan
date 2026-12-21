@@ -109,9 +109,13 @@ export async function* streamAiAgentRun(
 export async function* streamAiAgentChat(
   projectKey: string | null,
   agentId: number,
-  input: { prompt: string; threadId?: string | null; selection?: Selection },
+  input: { prompt: string; threadId?: string | null; selection?: Selection; defaults?: Applied },
   signal?: AbortSignal,
-): AsyncGenerator<AgentRunEvent | { type: 'applied'; value: Applied }> {
+): AsyncGenerator<
+  | AgentRunEvent
+  | { type: 'applied'; value: Applied }
+  | { type: 'selection-error'; key: 'selectionMismatch' | 'selectionMissing' }
+> {
   const { selection } = input;
   const body = {
     prompt: input.prompt,
@@ -147,9 +151,9 @@ export async function* streamAiAgentChat(
         after = frame.id ?? after;
         const event = JSON.parse(frame.data) as AgUiEvent;
         if (selection && event.type === 'CUSTOM' && event.name === 'selection-applied') {
-          const value = confirmed(event.value, selection, sent.messageId);
+          const value = confirmed(event.value, selection, sent.messageId, input.defaults);
           if (!value || applied) {
-            yield { type: 'error', message: 'Runner bestätigt die angeforderte Auswahl nicht.' };
+            yield { type: 'selection-error', key: 'selectionMismatch' };
             return;
           }
           applied = true;
@@ -175,7 +179,7 @@ export async function* streamAiAgentChat(
     if (ended) break;
   }
   if (selection && !applied) {
-    yield { type: 'error', message: 'Runner-Bestätigung für Modell und Effort fehlt.' };
+    yield { type: 'selection-error', key: 'selectionMissing' };
     return;
   }
   yield { type: 'done', threadId: sent.threadId };

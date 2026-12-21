@@ -1,5 +1,6 @@
 'use client';
 
+import type { ChatPrompt } from '@/utils/chatSelection';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/core/client';
@@ -40,7 +41,7 @@ export function AiChatThread({
   agent: ChatAgent;
   threadId: string | null;
   // A question to send as soon as the conversation is up, reported back once sent.
-  prompt: string | null;
+  prompt: ChatPrompt | null;
   onPromptSent: () => void;
   onThreadCreated: (threadId: string) => void;
   // The conversation to show is not there: it was deleted on another device.
@@ -66,8 +67,8 @@ export function AiChatThread({
     removePending,
     loadThread,
     prependHistory,
-  } = useAgentChat(projectKey, agent.id, agent.kind === 'external');
-  const choice = useChatSelection(agent, projectKey, threadId);
+  } = useAgentChat(projectKey, agent.id, agent.kind === 'external', agent.chatSelection?.default);
+  const choice = useChatSelection(agent);
   const messagesQuery = useAgentThreadMessagesQuery(projectKey, agent.id, threadId);
   const qc = useQueryClient();
 
@@ -84,11 +85,11 @@ export function AiChatThread({
   }, [status, messages.length, onStateChange]);
 
   // Held so a development re-run of the effect does not send the question twice.
-  const sentPrompt = useRef<string | null>(null);
+  const sentPrompt = useRef<ChatPrompt | null>(null);
   useEffect(() => {
     if (!prompt || sentPrompt.current === prompt) return;
     sentPrompt.current = prompt;
-    send(prompt);
+    send(prompt.text, prompt.selection);
     onPromptSent();
   }, [prompt, send, onPromptSent]);
 
@@ -142,8 +143,7 @@ export function AiChatThread({
   const restoring = threadId != null && threadId !== activeThreadId && messagesQuery.isLoading;
   if (restoring) return <AiChatThreadSkeleton />;
 
-  const compactComposer =
-    threadId !== null && !!choice.options && (!!cliSessionId || contextTokens != null);
+  const compactComposer = !!choice.options;
 
   return (
     <AgentChatPanel
@@ -153,29 +153,17 @@ export function AiChatThread({
       status={status}
       activeTool={activeTool}
       pending={pending}
-      selectionInvalid={choice.invalid}
-      onSend={(text) => {
-        // Slash commands own their turn. Never search quotes or earlier messages.
-        const commands = text.match(
-          /^(?:\/(?:projekt|hilfe|modell|effort|standard)\b[^\n]*(?:\n|$))+/i,
-        )?.[0];
-        if (commands && /^\/(?:modell|effort|standard)\b/im.test(commands))
-          choice.change(undefined);
-        send(text, commands ? undefined : choice.selection);
-      }}
+      onSend={(text) => send(text, choice.forMessage(text))}
       onStop={stop}
       onRemovePending={removePending}
       empty={empty}
       compactComposer={compactComposer}
       composerStart={
         <div
-          className={cn(
-            'flex min-w-0 items-center gap-0.5 @sm:gap-1',
-            compactComposer && '@max-sm:contents',
-          )}
+          className={compactComposer ? 'contents' : 'flex min-w-0 items-center gap-0.5 @sm:gap-1'}
         >
           {agentSwitcher(compactComposer)}
-          <ChatSelection {...choice} compact={compactComposer} />
+          <ChatSelection {...choice} />
           {composerStatus}
           {cliSessionId && <AiChatSessionBadge sessionId={cliSessionId} />}
         </div>

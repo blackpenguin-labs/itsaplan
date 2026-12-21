@@ -1,7 +1,6 @@
 'use client';
 
-import { useId } from 'react';
-import { Check, ChevronDown, CircleAlert } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   DropdownMenu,
@@ -22,95 +21,66 @@ export function ChatSelection({
   invalid,
   change,
   username,
-  compact,
-}: ReturnType<typeof useChatSelection> & { compact: boolean }) {
+  home,
+}: ReturnType<typeof useChatSelection> & { home?: boolean }) {
   const t = useTranslations('aiChat.selection');
-  const errorId = useId();
-  if (!options) return null;
+  if (!options || !username) return null;
 
   const exact = selection?.mode === 'exact' ? selection : undefined;
-  const model = options.find((option) => option.id === exact?.model);
-  const effort = exact && t('level', { level: exact.effort });
-  const base = { version: 1, agent: username } as const;
-  const modelItems = [
-    { label: t('noPreference'), choice: undefined },
-    { label: t('agentDefault'), choice: { ...base, mode: 'reset' } as const },
-    ...options.map(({ id, label, efforts }) => ({
-      label,
-      choice: {
-        ...base,
-        mode: 'exact' as const,
-        model: id,
-        effort: efforts.includes('high') ? 'high' : efforts[0],
-      },
-    })),
-  ];
-  let label = t('model');
-  if (invalid) label = t('invalid');
-  else if (selection?.mode === 'reset') label = t('agentDefault');
-  else if (model && effort) label = t('exact', { model: model.label, effort });
+  const current = exact ?? options.default;
+  const model = options.models.find((option) => option.id === current.model);
+  const effort = model && current.effort && t('level', { level: current.effort });
+  const base = { version: 2, agent: username } as const;
+  const label = model?.label ?? t('agentDefault');
+  const title = effort ? t('exact', { model: label, effort }) : label;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <InputGroupButton
-          type="button"
-          variant="ghost"
-          size="xs"
           className={cn(
-            'max-w-44 shrink rounded-md text-muted-foreground hover:text-foreground',
-            !effort && 'min-w-0',
-            compact && '@max-sm:has-[>svg]:px-1',
-            compact && model && effort && '@max-sm:min-w-min @max-sm:flex-1',
-            invalid && 'text-destructive hover:text-destructive',
+            'max-w-max min-w-min shrink grow basis-0 justify-start rounded-md text-muted-foreground hover:text-foreground @max-sm:has-[>svg]:px-1',
+            home &&
+              'h-8 grow-100 gap-2 rounded-lg bg-muted hover:bg-accent @max-sm:gap-1 [&>svg]:size-4',
+            home && exact && 'text-foreground',
           )}
-          title={invalid ? t('invalidHint') : label}
-          aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? errorId : undefined}
+          title={title}
         >
-          {invalid && <CircleAlert aria-hidden="true" className="shrink-0" />}
-          {model && effort ? (
-            <span
-              className={cn(
-                'grid grid-cols-[minmax(0,1fr)_auto] text-start',
-                compact && '@max-sm:grid-cols-[minmax(6ch,1fr)_auto]',
-              )}
-            >
-              <span className="truncate" dir="ltr">
-                {model.label}
-              </span>
+          <span className="grid grid-cols-[minmax(6ch,1fr)_auto] text-start">
+            <span className="truncate" dir="auto">
+              {label}
+            </span>
+            {effort && (
               <span className="shrink-0 whitespace-pre">
                 {' · '}
                 {effort}
               </span>
-            </span>
-          ) : (
-            <span className="truncate">{label}</span>
-          )}
-          <ChevronDown className="shrink-0 opacity-60" />
+            )}
+          </span>
+          <ChevronDown className={home ? 'text-muted-foreground' : 'shrink-0 opacity-60'} />
         </InputGroupButton>
       </DropdownMenuTrigger>
-      {invalid && (
-        <span id={errorId} role="alert" className="sr-only">
-          {t('invalidHint')}
-        </span>
-      )}
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-1rem)]">
         {invalid && (
-          <DropdownMenuLabel className="text-destructive">{t('invalidHint')}</DropdownMenuLabel>
+          <DropdownMenuLabel className="whitespace-normal text-muted-foreground">
+            {t('invalidHint')}
+          </DropdownMenuLabel>
         )}
         <DropdownMenuGroup aria-label={t('model')}>
           <DropdownMenuLabel>{t('model')}</DropdownMenuLabel>
-          {modelItems.map(({ label, choice }) => {
-            const id = choice?.mode === 'exact' ? choice.model : choice?.mode;
-            const checked = !invalid && id === (exact?.model ?? selection?.mode);
+          {options.models.map(({ id, label, efforts }) => {
+            const checked = id === exact?.model;
             return (
               <DropdownMenuItem
-                key={id ?? 'none'}
+                key={id}
                 role="menuitemradio"
                 aria-checked={checked}
                 onSelect={() => {
-                  if (!checked) change(choice);
+                  const level =
+                    current.effort && efforts.includes(current.effort)
+                      ? current.effort
+                      : (efforts.find((item) => item === 'high') ?? efforts[0]);
+                  change({ ...base, mode: 'exact', model: id, effort: level });
                 }}
               >
                 <span className="min-w-0 flex-1 truncate" title={label}>
@@ -121,7 +91,7 @@ export function ChatSelection({
             );
           })}
         </DropdownMenuGroup>
-        {model && exact && (
+        {model && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup aria-label={t('effort')}>
@@ -130,16 +100,27 @@ export function ChatSelection({
                 <DropdownMenuItem
                   key={level}
                   role="menuitemradio"
-                  aria-checked={level === exact.effort}
-                  onSelect={() => change({ ...exact, effort: level })}
+                  aria-checked={level === current.effort}
+                  onSelect={() =>
+                    change({ ...base, mode: 'exact', model: model.id, effort: level })
+                  }
                 >
                   <span className="flex-1">{t('level', { level })}</span>
-                  {level === exact.effort && <Check />}
+                  {level === current.effort && <Check />}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
           </>
         )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          role="menuitemradio"
+          aria-checked={!exact}
+          onSelect={() => change({ ...base, mode: 'reset' })}
+        >
+          <span className="flex-1">{t('agentDefault')}</span>
+          {!exact && <Check />}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

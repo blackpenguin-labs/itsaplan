@@ -5,6 +5,9 @@ import type { Root } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
+import type { ChatPrompt, Selection } from '@/utils/chatSelection';
+import type { ShellContext } from '@/context/shellContext';
+import home from '../../../../../messages/en/home.json';
 import type { AiAgent } from '@/lib/api/endpoints/agents';
 import aiChatDe from '../../../../../messages/de/aiChat.json';
 import commonDe from '../../../../../messages/de/common.json';
@@ -27,22 +30,38 @@ const replacedGlobals = [
   'MutationObserver',
   'getComputedStyle',
   'ResizeObserver',
-  'sessionStorage',
+  'localStorage',
   'fetch',
   'IS_REACT_ACT_ENVIRONMENT',
 ] as const;
 
 const agent = { id: 1, name: 'Developer', kind: 'internal', memoryEnabled: true } as AiAgent;
-const selectionKeyFor = (projectKey: string | null) =>
-  'chatSelection:' + JSON.stringify([projectKey, 1, 1, 'codex', 'kept']);
-const selectionKey = selectionKeyFor(null);
+const selectionKey = 'chatSelection:' + JSON.stringify([1, 1]);
+const catalog = {
+  default: { model: 'provider/model:b', effort: null },
+  models: [
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', efforts: ['low', 'medium', 'high'] },
+    { id: 'provider/model:b', label: 'Model B', efforts: ['low', 'high', 'max'] },
+  ],
+};
+const external = {
+  ...agent,
+  name: 'Codex',
+  teamId: 1,
+  username: 'codex',
+  kind: 'external',
+  invocationUrl: null,
+  chatEnabled: true,
+  chatSelection: catalog,
+  lastSeenAt: new Date().toISOString(),
+} as AiAgent;
 const exactChoice = {
-  version: 1,
+  version: 2,
   agent: 'codex',
   mode: 'exact',
   model: 'gpt-6.3-astra',
   effort: 'high',
-};
+} as const;
 
 let dom: JSDOM;
 let root: Root;
@@ -69,7 +88,7 @@ async function renderThread({
   locale = 'en',
   cliSessionId = threadId && 'session-a',
   contextTokens,
-}: Conversation & { prompt?: string | null; chatAgent?: AiAgent; locale?: 'en' | 'de' } = {}) {
+}: Conversation & { prompt?: ChatPrompt | null; chatAgent?: AiAgent; locale?: 'en' | 'de' } = {}) {
   const { AiChatThread } = await import('./AiChatThread');
   const { ChatPanelAgentSwitcher } = await import('../panel/ChatPanelAgentSwitcher');
   const messages =
@@ -174,12 +193,12 @@ async function renderWithPicker(
   conversation: Conversation = {},
 ) {
   const projectKey = conversation.projectKey ?? null;
-  if (saved !== undefined)
-    sessionStorage.setItem(selectionKeyFor(projectKey), JSON.stringify(saved));
+  if (saved !== undefined) localStorage.setItem(selectionKey, JSON.stringify(saved));
   answer = (url, init) => {
+    if (String(url).includes('get-session')) return Response.json(null);
     if (init?.method === 'POST') return Response.json({ threadId: 'kept', messageId: 5 });
     if (new URL(url).pathname.endsWith('/stream')) {
-      const { selection } = posts.at(-1) as { selection?: typeof exactChoice };
+      const { selection } = posts.at(-1) as { selection?: Selection };
       const frames = [];
       if (selection?.mode === 'exact') {
         frames.push({
@@ -188,6 +207,12 @@ async function renderWithPicker(
           value: { ...selection, messageId: 5 },
         });
       }
+      if (selection?.mode === 'reset')
+        frames.push({
+          type: 'CUSTOM',
+          name: 'selection-applied',
+          value: { ...selection, ...catalog.default, messageId: 5 },
+        });
       frames.push({ type: 'RUN_FINISHED' });
       return new Response(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(''));
     }
@@ -197,16 +222,7 @@ async function renderWithPicker(
     ...conversation,
     projectKey,
     locale,
-    chatAgent: {
-      ...agent,
-      name: 'Codex',
-      teamId: 1,
-      username: 'codex',
-      kind: 'external',
-      invocationUrl: null,
-      chatEnabled: true,
-      lastSeenAt: new Date().toISOString(),
-    },
+    chatAgent: external,
   });
 }
 
@@ -275,8 +291,11 @@ describe('chat model and effort picker', () => {
     const row = document.querySelector('[data-align="block-end"]')!;
     const [switcher, modelPicker, session, attach, send] = row.querySelectorAll('button');
     assert.ok(row.closest('form')?.classList.contains('@container'));
-    assert.ok(row.classList.contains('@max-sm:flex-wrap'));
-    assert.ok(modelPicker.parentElement?.classList.contains('@max-sm:contents'));
+    assert.ok(row.classList.contains('flex-wrap'));
+    assert.ok(modelPicker.parentElement?.classList.contains('contents'));
+    assert.ok(modelPicker.classList.contains('max-w-max'));
+    assert.ok(modelPicker.classList.contains('basis-0'));
+    assert.ok(modelPicker.classList.contains('justify-start'));
     assert.deepEqual(
       [switcher, modelPicker, session, attach, send].map((button) => button.textContent),
       [
@@ -292,21 +311,22 @@ describe('chat model and effort picker', () => {
     assert.ok(switcher.querySelector('.truncate')?.classList.contains('@max-sm:hidden'));
     assert.ok(switcher.classList.contains('@max-sm:min-w-0'));
     const model = modelPicker.querySelector('.truncate')!;
-    assert.ok(model.parentElement?.classList.contains('@max-sm:grid-cols-[minmax(6ch,1fr)_auto]'));
-    assert.ok(modelPicker.classList.contains('@max-sm:min-w-min'));
+    assert.ok(model.parentElement?.classList.contains('grid-cols-[minmax(6ch,1fr)_auto]'));
+    assert.ok(modelPicker.classList.contains('min-w-min'));
     assert.equal(model.nextElementSibling?.textContent, ' · High');
     const tokens = row.querySelector('[title="128.0k tokens"]');
     assert.equal(tokens?.children[0].textContent, '128.0k tokens');
-    assert.ok(tokens?.children[0].classList.contains('@max-sm:hidden'));
+    assert.ok(tokens?.children[0].classList.contains('@max-sm:sr-only'));
     assert.equal(tokens?.children[1].textContent, '128.0k');
     assert.ok(tokens?.children[1].classList.contains('hidden'));
+    assert.equal(tokens?.children[1].getAttribute('aria-hidden'), 'true');
     assert.ok(tokens?.children[1].classList.contains('@max-sm:inline'));
   });
 
   it('enables the narrow layout with a session badge or a token count on its own', async () => {
     await renderWithPicker(exactChoice, 'en', { projectKey: 'demo' });
     const wraps = () =>
-      document.querySelector('[data-align="block-end"]')!.classList.contains('@max-sm:flex-wrap');
+      document.querySelector('[data-align="block-end"]')!.classList.contains('flex-wrap');
     assert.equal(wraps(), true);
     await renderWithPicker(exactChoice, 'en', {
       projectKey: 'demo',
@@ -320,9 +340,9 @@ describe('chat model and effort picker', () => {
     await renderWithPicker(exactChoice, 'en', { projectKey: null, contextTokens: 128_000 });
     const row = document.querySelector('[data-align="block-end"]')!;
     const [switcher, modelPicker, session] = row.querySelectorAll('button');
-    assert.ok(row.classList.contains('@max-sm:flex-wrap'));
+    assert.ok(row.classList.contains('flex-wrap'));
     assert.ok(switcher.querySelector('.truncate')?.classList.contains('@max-sm:hidden'));
-    assert.ok(modelPicker.classList.contains('@max-sm:min-w-min'));
+    assert.ok(modelPicker.classList.contains('min-w-min'));
     assert.equal(modelPicker.textContent, 'GPT-6.3 Astra · High');
     assert.equal(session.textContent, aiChat.sessionLabel);
     const tokens = row.querySelector('[title="128.0k tokens"]');
@@ -337,9 +357,14 @@ describe('chat model and effort picker', () => {
     ]) {
       await renderWithPicker(undefined, 'en', conversation);
       const row = document.querySelector('[data-align="block-end"]')!;
-      assert.equal(row.classList.contains('@max-sm:flex-wrap'), false);
-      assert.equal(row.querySelector('button')?.title, aiChat.agents);
-      assert.equal(row.querySelector('button')?.querySelector('.truncate')?.className, 'truncate');
+      assert.equal(row.classList.contains('flex-wrap'), true);
+      assert.equal(row.querySelector('button')?.title, external.name);
+      assert.ok(
+        row
+          .querySelector('button')
+          ?.querySelector('.truncate')
+          ?.classList.contains('@max-sm:hidden'),
+      );
     }
   });
 
@@ -347,90 +372,128 @@ describe('chat model and effort picker', () => {
     answer = () => Response.json({ items: [], nextPage: null });
     await renderThread({ projectKey: 'demo', contextTokens: 128_000 });
     const row = document.querySelector('[data-align="block-end"]')!;
-    assert.equal(row.classList.contains('@max-sm:flex-wrap'), false);
+    assert.equal(row.classList.contains('flex-wrap'), true);
     assert.equal(row.querySelectorAll('button[aria-haspopup="menu"]').length, 1);
     assert.ok(row.textContent?.includes('128.0k tokens'));
   });
 
   it('chooses a model with high effort, changes effort, and sends the stored shape', async () => {
     await renderWithPicker();
-    assert.equal(picker().textContent, 'Model');
+    assert.equal(picker().textContent, 'Model B');
     assert.equal(document.querySelector('select'), null);
     await choose('GPT-6.3 Astra');
     assert.equal(picker().textContent, 'GPT-6.3 Astra · High');
-    assert.deepEqual(JSON.parse(sessionStorage.getItem(selectionKey)!), exactChoice);
+    assert.deepEqual(JSON.parse(localStorage.getItem(selectionKey)!), exactChoice);
     await openPicker();
     assert.equal(radio('GPT-6.3 Astra').getAttribute('aria-checked'), 'true');
     assert.equal(radio('High').getAttribute('aria-checked'), 'true');
+    for (const item of document.querySelectorAll('[role="menuitemradio"]')) {
+      const checked = ['GPT-6.3 Astra', 'High'].includes(item.textContent!);
+      assert.equal(item.getAttribute('aria-checked'), String(checked));
+      assert.equal(!!item.querySelector('svg'), checked);
+    }
     await act(async () => radio('Low').click());
     const selection = { ...exactChoice, effort: 'low' };
     await choose('GPT-6.3 Astra');
     assert.equal(picker().textContent, 'GPT-6.3 Astra · Low');
-    assert.deepEqual(JSON.parse(sessionStorage.getItem(selectionKey)!), selection);
+    assert.deepEqual(JSON.parse(localStorage.getItem(selectionKey)!), selection);
     await press(await typePrompt('Plan the launch'), 'Enter');
     assert.deepEqual(posts, [{ prompt: 'Plan the launch', threadId: 'kept', selection }]);
   });
 
-  it('distinguishes agent default from no preference and hides effort for both', async () => {
+  it('resets to the catalog label and omits the unset effort on the answer', async () => {
     await renderWithPicker(exactChoice);
     await choose('Agent default');
-    assert.equal(picker().textContent, 'Agent default');
-    assert.deepEqual(JSON.parse(sessionStorage.getItem(selectionKey)!), {
-      version: 1,
+    assert.equal(picker().textContent, 'Model B');
+    assert.deepEqual(JSON.parse(localStorage.getItem(selectionKey)!), {
+      version: 2,
       agent: 'codex',
       mode: 'reset',
     });
+    await press(await typePrompt('Question'), 'Enter');
+    assert.ok(
+      Array.from(document.querySelectorAll('p')).some(
+        (p) => p.textContent === 'Applied by the runner · provider/model:b',
+      ),
+    );
+    assert.ok(!document.body.textContent?.includes('null'));
     await openPicker();
     assert.equal(radio('Agent default').getAttribute('aria-checked'), 'true');
-    assert.equal(document.querySelector('[aria-label="Effort"]'), null);
-    await act(async () => radio('No preference').click());
-    assert.equal(picker().textContent, 'Model');
-    assert.equal(sessionStorage.getItem(selectionKey), null);
-    await openPicker();
-    assert.equal(radio('No preference').getAttribute('aria-checked'), 'true');
-    assert.equal(document.querySelector('[aria-label="Effort"]'), null);
+    assert.equal(document.querySelectorAll('[aria-checked="true"]').length, 1);
+    assert.ok(!document.body.textContent?.includes('No preference'));
+    assert.ok(!document.body.textContent?.includes('Medium'));
   });
 
-  it('shows an invalid stored choice and blocks sending until it is replaced', async () => {
-    const saved = { ...exactChoice, model: 'unavailable' };
-    await renderWithPicker(saved);
-    assert.equal(picker().getAttribute('aria-invalid'), 'true');
-    assert.equal(
-      document.querySelector('[role="alert"]')?.textContent,
-      aiChat.selection.invalidHint,
-    );
-    const send = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    const field = await typePrompt('Plan the launch');
-    assert.equal(send.disabled, true);
-    await press(field, 'Enter');
-    assert.deepEqual(posts, []);
-    assert.deepEqual(JSON.parse(sessionStorage.getItem(selectionKey)!), saved);
-    await choose('No preference');
-    assert.equal(send.disabled, false);
-    assert.equal(picker().hasAttribute('aria-invalid'), false);
+  it('displays the catalog label and effort for a template default', async () => {
+    const chatSelection = {
+      default: { model: 'model-{effort}', effort: 'max' },
+      models: [{ id: 'model-{effort}', label: 'Template', efforts: ['max'] }],
+    };
+    await renderThread({ chatAgent: { ...external, chatSelection }, threadId: null });
+    assert.equal(picker().textContent, 'Template · Maximum');
+    assert.equal(picker().title, 'Template · Maximum');
+    assert.ok(!document.body.textContent?.includes('{effort}'));
+  });
+
+  it('falls back to the default with a hint for an unavailable choice', async () => {
+    await renderWithPicker({ ...exactChoice, model: 'missing' });
+    assert.equal(picker().textContent, 'Model B');
+    await press(await typePrompt('Hello'), 'Enter');
+    assert.deepEqual(posts, [{ prompt: 'Hello', threadId: 'kept' }]);
+    await openPicker();
+    assert.ok(document.body.textContent?.includes(aiChat.selection.invalidHint));
+  });
+
+  it('changes the available levels and keeps only supported choices across agents and threads', async () => {
+    await renderWithPicker(exactChoice);
+    await choose('Medium');
+    await choose('Model B');
+    assert.equal(picker().textContent, 'Model B · High');
+    await choose('Maximum');
+    await renderThread({
+      chatAgent: {
+        ...external,
+        id: 2,
+        username: 'agent-b',
+        chatSelection: {
+          default: { model: null, effort: null },
+          models: [{ id: 'other', label: 'Other', efforts: ['xhigh'] }],
+        },
+      },
+    });
+    assert.equal(picker().textContent, 'Agent default');
+    await choose('Other');
+    assert.equal(picker().textContent, 'Other · Extra high');
+    await act(async () => root.render(null));
+    await renderThread({ chatAgent: external, threadId: 'another', projectKey: 'demo' });
+    assert.equal(picker().textContent, 'Model B · Maximum');
+    await renderThread({ chatAgent: { ...external, teamId: 2 } });
+    assert.equal(picker().textContent, 'Model B');
   });
 
   it('selects by keyboard and restores focus to the trigger', async () => {
     await renderWithPicker();
     picker().focus();
     await press(picker(), 'Enter');
-    assert.ok(document.activeElement === radio('No preference'));
-    await press(radio('No preference'), 'ArrowDown');
-    assert.ok(document.activeElement === radio('Agent default'));
-    await press(radio('Agent default'), 'Enter');
-    assert.equal(picker().textContent, 'Agent default');
+    assert.ok(document.activeElement === radio('GPT-6.3 Astra'));
+    await press(radio('GPT-6.3 Astra'), 'ArrowDown');
+    assert.ok(document.activeElement === radio('Model B'));
+    await press(radio('Model B'), 'Enter');
+    assert.equal(picker().textContent, 'Model B · High');
     assert.equal(picker().getAttribute('aria-expanded'), 'false');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     assert.ok(document.activeElement === picker());
   });
 
-  it('clears the selection when a model slash command owns the turn', async () => {
-    await renderWithPicker(exactChoice);
-    await press(await typePrompt('/standard'), 'Enter');
-    assert.equal(picker().textContent, 'Model');
-    assert.equal(sessionStorage.getItem(selectionKey), null);
-    assert.deepEqual(posts, [{ prompt: '/standard', threadId: 'kept' }]);
-  });
+  for (const command of ['/standard', '/effort high', '/modell model-a']) {
+    it(`clears the selection on ${command}`, async () => {
+      await renderWithPicker(exactChoice);
+      await press(await typePrompt(command), 'Enter');
+      assert.equal(picker().textContent, 'Model B');
+      assert.equal(localStorage.getItem(selectionKey), null);
+      assert.deepEqual(posts, [{ prompt: command, threadId: 'kept' }]);
+    });
+  }
 });
 
 describe('chat selection translations', () => {
@@ -449,6 +512,34 @@ describe('chat selection translations', () => {
     },
   };
   for (const locale of ['en', 'de'] as const) {
+    for (const key of ['selectionMismatch', 'selectionMissing'] as const) {
+      it(`translates ${key} in ${locale}`, async () => {
+        await renderWithPicker(exactChoice, locale);
+        const respond = answer;
+        answer = (url, init) => {
+          if (!new URL(url).pathname.endsWith('/stream')) return respond(url, init);
+          const frames =
+            key === 'selectionMissing'
+              ? []
+              : [
+                  {
+                    type: 'CUSTOM',
+                    name: 'selection-applied',
+                    value: { ...exactChoice, messageId: 8 },
+                  },
+                ];
+          return new Response(
+            [...frames, { type: 'RUN_FINISHED' }]
+              .map((frame) => `data: ${JSON.stringify(frame)}\n\n`)
+              .join(''),
+          );
+        };
+        await press(await typePrompt('Question'), 'Enter');
+        assert.ok(
+          document.body.textContent?.includes((locale === 'en' ? common : commonDe).agentChat[key]),
+        );
+      });
+    }
     it(`shows queued, delivered and unavailable selections in ${locale}`, async () => {
       await renderWithPicker(exactChoice, locale);
       const { agentDefault, requested, applied, unavailable } = texts[locale];
@@ -502,9 +593,88 @@ describe('AiChatThread', () => {
 
   it('sends the question it was opened with once, through the home page routes', async () => {
     answer = () => new Response('', { headers: { 'content-type': 'text/event-stream' } });
-    await renderThread({ projectKey: null, threadId: null, prompt: 'What is late?' });
+    await renderThread({ projectKey: null, threadId: null, prompt: { text: 'What is late?' } });
     assert.deepEqual(requests, ['POST /ai-agents/1/run/stream']);
     assert.equal(sent, 1);
+  });
+
+  it('sends the selected home prompt on the first turn and shows the same choice', async () => {
+    const { default: HomeAsk } = await import('@/features/home/components/HomeAsk');
+    const { ShellCtx } = await import('@/context/shellContext');
+    const { qk } = await import('@/services/queryKeys');
+    await renderWithPicker(undefined, 'en', { threadId: null });
+    client.setDefaultOptions({ queries: { staleTime: Infinity, retry: false } });
+    client.setQueryData(qk.agentAccess, { chat: true, createTeamIds: [] });
+    client.setQueryData(qk.homeChatAgents, [{ ...external, teamName: 'Team' }]);
+    client.setQueryData(qk.teams, []);
+    client.setQueryData(qk.workspaces, []);
+    let prompt: ChatPrompt | undefined;
+    const shell = {
+      onChatWithAgent: (id, open) => {
+        assert.equal(id, external.id);
+        prompt = open?.prompt;
+      },
+    } as ShellContext;
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <NextIntlClientProvider
+            locale="en"
+            timeZone="UTC"
+            messages={{ home, aiChat, common, issue }}
+          >
+            <ShellCtx.Provider value={shell}>
+              <HomeAsk />
+            </ShellCtx.Provider>
+          </NextIntlClientProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    assert.equal(trigger.textContent, 'Model B');
+    const agentButton = trigger.previousElementSibling!;
+    assert.ok(agentButton.classList.contains('flex-1'));
+    assert.ok(agentButton.classList.contains('max-w-max'));
+    assert.ok(trigger.classList.contains('grow-100'));
+    assert.equal(trigger.nextElementSibling?.getAttribute('type'), 'submit');
+    await press(trigger, 'Enter');
+    await act(async () => radio('GPT-6.3 Astra').click());
+    const suggestion = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent === home.ask.suggestions.changed,
+    )!;
+    await act(async () => suggestion.click());
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+    );
+    assert.deepEqual(prompt, { text: home.ask.suggestions.changed, selection: exactChoice });
+    await renderThread({ projectKey: null, threadId: null, chatAgent: external, prompt });
+    assert.deepEqual(posts, [{ prompt: home.ask.suggestions.changed, selection: exactChoice }]);
+    assert.ok(requests.includes('POST /ai-agents/1/chat/selected'));
+    assert.equal(picker().textContent, 'GPT-6.3 Astra · High');
+    assert.equal(sent, 1);
+  });
+
+  it('shares choices with the test chat in the agent sheet', async () => {
+    await renderWithPicker(exactChoice);
+    const { TeamAiAgentTestChat } =
+      await import('@/features/teams/components/ai-agents/TeamAiAgentTestChat');
+    await act(async () =>
+      root.render(
+        <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ aiChat, common, issue }}>
+          <TeamAiAgentTestChat agent={external} projectKey="demo" />
+        </NextIntlClientProvider>,
+      ),
+    );
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    assert.equal(trigger.textContent, 'GPT-6.3 Astra · High');
+    assert.ok(trigger.classList.contains('max-w-max'));
+    assert.ok(trigger.classList.contains('justify-start'));
+    await press(trigger, 'Enter');
+    await act(async () => radio('Low').click());
+    await press(await typePrompt('Question'), 'Enter');
+    assert.deepEqual(posts, [{ prompt: 'Question', selection: { ...exactChoice, effort: 'low' } }]);
+    await renderThread({ chatAgent: external, threadId: null });
+    assert.equal(picker().textContent, 'GPT-6.3 Astra · Low');
   });
 
   it('keeps a conversation it could not read', async () => {

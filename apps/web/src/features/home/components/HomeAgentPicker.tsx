@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import type { HomeChatAgent } from '@/lib/api/endpoints/agents';
 import type { AgentCreateTeam } from '@/hooks/useAgentCreateTeams';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import TeamPickMenu from '@/components/common/TeamPickMenu';
 import AgentMark from '@/components/common/agent-chat/AgentMark';
@@ -44,13 +45,23 @@ export default function HomeAgentPicker({
           type="button"
           variant="ghost"
           aria-label={`${t('agent')}: ${selected.name}`}
-          className="h-8 max-w-80 gap-2 rounded-lg bg-muted ps-1 pe-2 hover:bg-accent"
+          className={cn(
+            'h-8 max-w-[min(100%,20rem)] min-w-0 shrink gap-2 rounded-lg bg-muted ps-1 pe-2 hover:bg-accent',
+            selected.chatSelection &&
+              'max-w-max min-w-18 flex-1 @max-sm:gap-1 @max-sm:has-[>svg]:px-1 @sm:min-w-32',
+          )}
         >
           <AgentMark name={selected.name} image={selected.image} strong />
           <span dir="auto" className="truncate">
             {selected.name}
           </span>
-          <span dir="auto" className="truncate font-normal text-muted-foreground">
+          <span
+            dir="auto"
+            className={cn(
+              'truncate font-normal text-muted-foreground',
+              selected.chatSelection && '@max-sm:hidden',
+            )}
+          >
             {selected.teamName}
           </span>
           <ChevronDown className="text-muted-foreground" />

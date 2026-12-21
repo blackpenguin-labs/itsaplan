@@ -27,13 +27,11 @@
   "removeFavorite": "Retirer des favoris",
   "selection": {
     "model": "Modèle",
-    "noPreference": "Aucune préférence",
     "agentDefault": "Par défaut de l’agent",
     "effort": "Effort",
-    "invalid": "Vérifier la sélection",
-    "invalidHint": "Le modèle ou le niveau d’effort sélectionné est indisponible. Faites un nouveau choix.",
+    "invalidHint": "Choix enregistré indisponible. Le réglage par défaut de l’agent s’applique.",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {Faible} medium {Moyen} high {Élevé} other {{level}}}"
+    "level": "{level, select, low {Faible} medium {Moyen} high {Élevé} xhigh {Très élevé} max {Maximum} other {{level}}}"
   },
   "noModel": "Aucun modèle défini",
   "copySession": "Copier l'identifiant de session",

@@ -8,7 +8,15 @@ import {
 } from '@repo/db';
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { advertise, checkReceipt, parseSelection, type Selection } from './selection';
+import type { Applied, Selection } from '@repo/agent-tools/chat-selection';
+import {
+  advertise,
+  checkReceipt,
+  claimedSelection,
+  stillOffered,
+  type Advertisement,
+  type Snapshot,
+} from './selection';
 import { HttpError, iso } from '#shared/lib';
 import { teamLockReason } from '#shared/workspace-locks';
 import { deleteContextUsage, recordContextUsage, type ContextUsage } from '../chat-usage';
@@ -83,7 +91,7 @@ export async function getThreadMessages(
     .offset(page * PAGE_SIZE);
   const hasMore = rows.length > PAGE_SIZE;
   const turns = (hasMore ? rows.slice(0, PAGE_SIZE) : rows).reverse();
-  const answers = await readAnswerParts(
+  const { parts: answers, applied } = await readAnswerParts(
     turns.filter((r) => r.role === 'assistant').map((r) => r.id),
   );
   const items = turns
@@ -95,17 +103,19 @@ export async function getThreadMessages(
           ? (answers.get(r.id) ?? [])
           : [{ type: 'text' as const, text: r.content }],
       createdAt: iso(r.createdAt),
+      ...(applied.has(r.id) && { applied: applied.get(r.id) }),
       ...(r.status === 'canceled' ? { stopped: true } : {}),
     }))
     // An answer whose runner has reported nothing yet has nothing to show; the browser
     // is streaming it.
-    .filter((m) => m.parts.length > 0);
+    .filter((m) => m.parts.length > 0 || m.applied);
   return { items, nextPage: hasMore ? page + 1 : null };
 }
 
 // The event types a transcript is made of: the answer's text, and the tool calls with
 // what each was given and answered. The lifecycle events say nothing the reader sees.
 const TRANSCRIPT_EVENTS = [
+  'CUSTOM',
   'TEXT_MESSAGE_CONTENT',
   'TOOL_CALL_START',
   'TOOL_CALL_ARGS',
@@ -115,12 +125,14 @@ const TRANSCRIPT_EVENTS = [
 // Rebuilds each answer's parts from the events its runner reported. A call's start is
 // what puts it between the stretches of text around it; its arguments and result are
 // filled in afterwards, and stay unset for a runner that reports neither.
-async function readAnswerParts(messageIds: number[]): Promise<Map<number, ChatPart[]>> {
+async function readAnswerParts(messageIds: number[]) {
+  const applied = new Map<number, Applied>();
   const parts = new Map<number, ChatPart[]>();
-  if (messageIds.length === 0) return parts;
+  if (messageIds.length === 0) return { parts, applied };
   const rows = await db
     .select({
       messageId: agentChatEvent.messageId,
+      receipt: sql<Applied | null>`${agentChatEvent.payload}->'value'`,
       type: sql<string>`${agentChatEvent.payload}->>'type'`,
       delta: sql<string | null>`${agentChatEvent.payload}->>'delta'`,
       content: sql<string | null>`${agentChatEvent.payload}->>'content'`,
@@ -142,6 +154,10 @@ async function readAnswerParts(messageIds: number[]): Promise<Map<number, ChatPa
     parts.set(row.messageId, message);
     const callKey = `${row.messageId}:${row.toolCallId}`;
     switch (row.type) {
+      case 'CUSTOM':
+        if (row.receipt)
+          applied.set(row.messageId, { model: row.receipt.model, effort: row.receipt.effort });
+        break;
       case 'TEXT_MESSAGE_CONTENT':
         appendTextPart(message, row.delta ?? '');
         break;
@@ -167,7 +183,7 @@ async function readAnswerParts(messageIds: number[]): Promise<Map<number, ChatPa
       }
     }
   }
-  return parts;
+  return { parts, applied };
 }
 
 // Renames one of the caller's conversations. False when it is not theirs, which the
@@ -204,7 +220,7 @@ export async function sendMessage(input: {
   userId: string;
   prompt: string;
   threadId?: string;
-  selection?: Selection;
+  selection?: Snapshot;
 }): Promise<{ threadId: string; messageId: number } | null> {
   const { agentId, userId, prompt } = input;
   return db.transaction(async (tx) => {
@@ -255,7 +271,7 @@ export interface ClaimedChat {
 
 // The claim's raw row: the answer plus what the prompts are built from.
 interface ClaimedRow {
-  selection: unknown;
+  selection: Snapshot | null;
   id: number;
   threadId: string;
   attempts: number;
@@ -291,17 +307,18 @@ async function expireExhausted(agentId: number, chat: ChatJobs): Promise<void> {
 // the moment it is sent.
 export async function claimNextMessage(
   agent: RunnerAgent,
-  protocol: string | null = null,
+  protocol: string | null,
+  catalog: unknown,
 ): Promise<ClaimedChat | null> {
   assertRunnerDrained(agent);
-  const capable = advertise(agent, protocol);
+  const advertisement = await advertise(agent, protocol, catalog);
   await touchRunner(agent.id);
   const { agentChat: chat } = await getJobSettings();
   await expireExhausted(agent.id, chat);
   const locked = await failLockedMessages(agent);
   const deadline = Date.now() + chat.claimWaitMs;
   for (;;) {
-    const message = locked ? null : await claimMessage(agent, chat, capable);
+    const message = locked ? null : await claimMessage(agent, chat, advertisement);
     if (message) return message;
     if (Date.now() >= deadline) return null;
     await sleep(Math.min(chat.claimPollMs, Math.max(0, deadline - Date.now())));
@@ -336,7 +353,7 @@ async function failLockedMessages(agent: RunnerAgent): Promise<boolean> {
 async function claimMessage(
   agent: RunnerAgent,
   chat: ChatJobs,
-  capable = false,
+  { version, catalog }: Advertisement = { version: 0 },
 ): Promise<ClaimedChat | null> {
   const rows = await db.transaction(async (tx) => {
     const threads = await tx.execute(sql`
@@ -351,7 +368,7 @@ async function claimMessage(
         JOIN agent_chat_message head ON head.id = h.id
         WHERE head.next_attempt_at <= now()
           AND head.attempts < ${chat.maxAttempts}
-          AND (head.selection IS NULL OR (${capable} AND head.attempts = 0))
+          AND (head.selection IS NULL OR head.attempts = 0)
         ORDER BY head.next_attempt_at, head.id
       )
       SELECT t.id FROM ready_heads h
@@ -384,7 +401,7 @@ async function claimMessage(
         AND m.status IN ('pending', 'streaming')
         AND m.next_attempt_at <= now()
         AND m.attempts < ${chat.maxAttempts}
-        AND (m.selection IS NULL OR (${capable} AND m.attempts = 0))
+        AND (m.selection IS NULL OR m.attempts = 0)
       RETURNING
         m.id,
         m.thread_id AS "threadId",
@@ -397,6 +414,20 @@ async function claimMessage(
         (SELECT cli_session_id FROM agent_chat_thread t WHERE t.id = m.thread_id) AS "sessionId"
     `);
     const row = (claimed as unknown as ClaimedRow[])[0];
+    if (
+      row?.selection &&
+      (row.selection.version > version || (catalog && !stillOffered(row.selection, catalog)))
+    ) {
+      await tx
+        .update(agentChatMessage)
+        .set({
+          status: 'failed',
+          lastError: 'The runner no longer offers the selected chat settings',
+          finishedAt: new Date(),
+        })
+        .where(eq(agentChatMessage.id, row.id));
+      return [];
+    }
     // The selected wrapper always starts a fresh CLI. A prior CLI session would
     // also miss this turn on the next regular message. Detach under the thread lock.
     if (row && row.selection !== null && row.sessionId !== null) {
@@ -419,7 +450,7 @@ async function claimMessage(
   const question = history.pop()?.content ?? '';
   return {
     id: row.id,
-    ...(row.selection !== null && { selection: parseSelection(row.selection) }),
+    ...(row.selection !== null && { selection: claimedSelection(row.selection) }),
     threadId: row.threadId,
     prompt: resumed ? question : frameChatPrompt(history, question),
     systemPrompt: resumed

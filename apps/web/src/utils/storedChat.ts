@@ -77,7 +77,8 @@ export function forgetStoredChat(projectKey: string | null, threadId: string) {
 export function clearStoredChats() {
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(PREFIX) || key.startsWith(TABS_PREFIX)) localStorage.removeItem(key);
+      if (key.startsWith(PREFIX) || key.startsWith(TABS_PREFIX) || key.startsWith('chatSelection:'))
+        localStorage.removeItem(key);
     }
     if (typeof sessionStorage !== 'undefined') {
       for (const key of Object.keys(sessionStorage)) {

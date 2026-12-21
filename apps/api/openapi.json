@@ -3346,6 +3346,15 @@
    "post": {
     "description": "Take the calling agent's next chat message to answer. The call waits for one and returns message: null when none arrives. It is leased: report events, heartbeats, or a result, otherwise it is handed out again. 409 for an agent with an invocation URL, whose messages are sent to that URL.",
     "operationId": "postAgent-chatsClaim",
+    "parameters": [],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     },
+     "required": true
+    },
     "responses": {
      "200": {
       "content": {
@@ -3409,6 +3418,27 @@
       },
       "description": "OK"
      },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
      "401": {
       "content": {
        "application/json": {
@@ -3450,6 +3480,27 @@
        }
       },
       "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not Found"
      },
      "409": {
       "content": {
@@ -7795,6 +7846,76 @@
            "chatEnabled": {
             "type": "boolean"
            },
+           "chatSelection": {
+            "anyOf": [
+             {
+              "properties": {
+               "default": {
+                "properties": {
+                 "effort": {
+                  "anyOf": [
+                   {
+                    "type": "string"
+                   },
+                   {
+                    "type": "null"
+                   }
+                  ]
+                 },
+                 "model": {
+                  "anyOf": [
+                   {
+                    "type": "string"
+                   },
+                   {
+                    "type": "null"
+                   }
+                  ]
+                 }
+                },
+                "required": [
+                 "model",
+                 "effort"
+                ],
+                "type": "object"
+               },
+               "models": {
+                "items": {
+                 "properties": {
+                  "efforts": {
+                   "items": {
+                    "type": "string"
+                   },
+                   "type": "array"
+                  },
+                  "id": {
+                   "type": "string"
+                  },
+                  "label": {
+                   "type": "string"
+                  }
+                 },
+                 "required": [
+                  "id",
+                  "label",
+                  "efforts"
+                 ],
+                 "type": "object"
+                },
+                "type": "array"
+               }
+              },
+              "required": [
+               "default",
+               "models"
+              ],
+              "type": "object"
+             },
+             {
+              "type": "null"
+             }
+            ]
+           },
            "id": {
             "type": "number"
            },
@@ -9663,6 +9784,35 @@
           "items": {
            "items": {
             "properties": {
+             "applied": {
+              "properties": {
+               "effort": {
+                "anyOf": [
+                 {
+                  "type": "string"
+                 },
+                 {
+                  "type": "null"
+                 }
+                ]
+               },
+               "model": {
+                "anyOf": [
+                 {
+                  "type": "string"
+                 },
+                 {
+                  "type": "null"
+                 }
+                ]
+               }
+              },
+              "required": [
+               "model",
+               "effort"
+              ],
+              "type": "object"
+             },
              "createdAt": {
               "type": "string"
              },
@@ -79694,6 +79844,35 @@
           "items": {
            "items": {
             "properties": {
+             "applied": {
+              "properties": {
+               "effort": {
+                "anyOf": [
+                 {
+                  "type": "string"
+                 },
+                 {
+                  "type": "null"
+                 }
+                ]
+               },
+               "model": {
+                "anyOf": [
+                 {
+                  "type": "string"
+                 },
+                 {
+                  "type": "null"
+                 }
+                ]
+               }
+              },
+              "required": [
+               "model",
+               "effort"
+              ],
+              "type": "object"
+             },
              "createdAt": {
               "type": "string"
              },
@@ -124088,6 +124267,76 @@
            "chatEnabled": {
             "type": "boolean"
            },
+           "chatSelection": {
+            "anyOf": [
+             {
+              "properties": {
+               "default": {
+                "properties": {
+                 "effort": {
+                  "anyOf": [
+                   {
+                    "type": "string"
+                   },
+                   {
+                    "type": "null"
+                   }
+                  ]
+                 },
+                 "model": {
+                  "anyOf": [
+                   {
+                    "type": "string"
+                   },
+                   {
+                    "type": "null"
+                   }
+                  ]
+                 }
+                },
+                "required": [
+                 "model",
+                 "effort"
+                ],
+                "type": "object"
+               },
+               "models": {
+                "items": {
+                 "properties": {
+                  "efforts": {
+                   "items": {
+                    "type": "string"
+                   },
+                   "type": "array"
+                  },
+                  "id": {
+                   "type": "string"
+                  },
+                  "label": {
+                   "type": "string"
+                  }
+                 },
+                 "required": [
+                  "id",
+                  "label",
+                  "efforts"
+                 ],
+                 "type": "object"
+                },
+                "type": "array"
+               }
+              },
+              "required": [
+               "default",
+               "models"
+              ],
+              "type": "object"
+             },
+             {
+              "type": "null"
+             }
+            ]
+           },
            "createdAt": {
             "type": "string"
            },
@@ -124826,6 +125075,76 @@
             },
             "chatEnabled": {
              "type": "boolean"
+            },
+            "chatSelection": {
+             "anyOf": [
+              {
+               "properties": {
+                "default": {
+                 "properties": {
+                  "effort": {
+                   "anyOf": [
+                    {
+                     "type": "string"
+                    },
+                    {
+                     "type": "null"
+                    }
+                   ]
+                  },
+                  "model": {
+                   "anyOf": [
+                    {
+                     "type": "string"
+                    },
+                    {
+                     "type": "null"
+                    }
+                   ]
+                  }
+                 },
+                 "required": [
+                  "model",
+                  "effort"
+                 ],
+                 "type": "object"
+                },
+                "models": {
+                 "items": {
+                  "properties": {
+                   "efforts": {
+                    "items": {
+                     "type": "string"
+                    },
+                    "type": "array"
+                   },
+                   "id": {
+                    "type": "string"
+                   },
+                   "label": {
+                    "type": "string"
+                   }
+                  },
+                  "required": [
+                   "id",
+                   "label",
+                   "efforts"
+                  ],
+                  "type": "object"
+                 },
+                 "type": "array"
+                }
+               },
+               "required": [
+                "default",
+                "models"
+               ],
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ]
             },
             "createdAt": {
              "type": "string"
@@ -125635,6 +125954,76 @@
           "chatEnabled": {
            "type": "boolean"
           },
+          "chatSelection": {
+           "anyOf": [
+            {
+             "properties": {
+              "default": {
+               "properties": {
+                "effort": {
+                 "anyOf": [
+                  {
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                },
+                "model": {
+                 "anyOf": [
+                  {
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                }
+               },
+               "required": [
+                "model",
+                "effort"
+               ],
+               "type": "object"
+              },
+              "models": {
+               "items": {
+                "properties": {
+                 "efforts": {
+                  "items": {
+                   "type": "string"
+                  },
+                  "type": "array"
+                 },
+                 "id": {
+                  "type": "string"
+                 },
+                 "label": {
+                  "type": "string"
+                 }
+                },
+                "required": [
+                 "id",
+                 "label",
+                 "efforts"
+                ],
+                "type": "object"
+               },
+               "type": "array"
+              }
+             },
+             "required": [
+              "default",
+              "models"
+             ],
+             "type": "object"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
           "createdAt": {
            "type": "string"
           },
@@ -126391,6 +126780,76 @@
           },
           "chatEnabled": {
            "type": "boolean"
+          },
+          "chatSelection": {
+           "anyOf": [
+            {
+             "properties": {
+              "default": {
+               "properties": {
+                "effort": {
+                 "anyOf": [
+                  {
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                },
+                "model": {
+                 "anyOf": [
+                  {
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                }
+               },
+               "required": [
+                "model",
+                "effort"
+               ],
+               "type": "object"
+              },
+              "models": {
+               "items": {
+                "properties": {
+                 "efforts": {
+                  "items": {
+                   "type": "string"
+                  },
+                  "type": "array"
+                 },
+                 "id": {
+                  "type": "string"
+                 },
+                 "label": {
+                  "type": "string"
+                 }
+                },
+                "required": [
+                 "id",
+                 "label",
+                 "efforts"
+                ],
+                "type": "object"
+               },
+               "type": "array"
+              }
+             },
+             "required": [
+              "default",
+              "models"
+             ],
+             "type": "object"
+            },
+            {
+             "type": "null"
+            }
+           ]
           },
           "createdAt": {
            "type": "string"
@@ -127808,6 +128267,76 @@
           },
           "chatEnabled": {
            "type": "boolean"
+          },
+          "chatSelection": {
+           "anyOf": [
+            {
+             "properties": {
+              "default": {
+               "properties": {
+                "effort": {
+                 "anyOf": [
+                  {
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                },
+                "model": {
+                 "anyOf": [
+                  {
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                }
+               },
+               "required": [
+                "model",
+                "effort"
+               ],
+               "type": "object"
+              },
+              "models": {
+               "items": {
+                "properties": {
+                 "efforts": {
+                  "items": {
+                   "type": "string"
+                  },
+                  "type": "array"
+                 },
+                 "id": {
+                  "type": "string"
+                 },
+                 "label": {
+                  "type": "string"
+                 }
+                },
+                "required": [
+                 "id",
+                 "label",
+                 "efforts"
+                ],
+                "type": "object"
+               },
+               "type": "array"
+              }
+             },
+             "required": [
+              "default",
+              "models"
+             ],
+             "type": "object"
+            },
+            {
+             "type": "null"
+            }
+           ]
           },
           "createdAt": {
            "type": "string"
@@ -150088,6 +150617,76 @@
              },
              "chatEnabled": {
               "type": "boolean"
+             },
+             "chatSelection": {
+              "anyOf": [
+               {
+                "properties": {
+                 "default": {
+                  "properties": {
+                   "effort": {
+                    "anyOf": [
+                     {
+                      "type": "string"
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
+                   },
+                   "model": {
+                    "anyOf": [
+                     {
+                      "type": "string"
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
+                   }
+                  },
+                  "required": [
+                   "model",
+                   "effort"
+                  ],
+                  "type": "object"
+                 },
+                 "models": {
+                  "items": {
+                   "properties": {
+                    "efforts": {
+                     "items": {
+                      "type": "string"
+                     },
+                     "type": "array"
+                    },
+                    "id": {
+                     "type": "string"
+                    },
+                    "label": {
+                     "type": "string"
+                    }
+                   },
+                   "required": [
+                    "id",
+                    "label",
+                    "efforts"
+                   ],
+                   "type": "object"
+                  },
+                  "type": "array"
+                 }
+                },
+                "required": [
+                 "default",
+                 "models"
+                ],
+                "type": "object"
+               },
+               {
+                "type": "null"
+               }
+              ]
              },
              "createdAt": {
               "type": "string"

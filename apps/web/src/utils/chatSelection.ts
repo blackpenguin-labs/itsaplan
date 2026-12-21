@@ -1,64 +1,64 @@
 import type { ChatAgent } from '@/lib/api/endpoints/agents';
-import catalog from './chatModels.json';
 
-type Options = { models: string[]; defaultModel: string };
-const agents: Record<string, Options> = catalog.agents;
-const models: Record<string, { label: string; efforts: string[] }> = catalog.models;
-
-export type Selection = { version: 1; agent: string } & (
+export type Selection = { version: 2; agent: string } & (
   { mode: 'reset' } | { mode: 'exact'; model: string; effort: string }
 );
 
-export type Applied = { model: string; effort: string };
+export type ChatPrompt = { text: string; selection?: Selection };
+export type Applied = { model: string | null; effort: string | null };
+export type ChatCatalog = {
+  default: Applied;
+  models: { id: string; label: string; efforts: string[] }[];
+};
 
-export function optionsFor(agent: ChatAgent) {
+export function optionsFor(agent: ChatAgent | null) {
   if (
-    agent.kind !== 'external' ||
-    agent.invocationUrl ||
-    !agent.chatEnabled ||
-    !Object.hasOwn(agents, agent.username)
+    agent?.kind === 'external' &&
+    !agent.invocationUrl &&
+    agent.chatEnabled &&
+    agent.chatSelection?.models.length
   )
-    return undefined;
-  return agents[agent.username].models.map((id) => ({ id, ...models[id] }));
+    return agent.chatSelection;
 }
 
-export function validSelection(value: unknown, username: string): value is Selection {
-  if (!value || typeof value !== 'object' || !Object.hasOwn(agents, username)) return false;
+export function validSelection(value: unknown, agent: ChatAgent): value is Selection {
+  const options = optionsFor(agent);
   const s = value as Selection;
-  if (s.version !== catalog.version || s.agent !== username) return false;
+  if (!options || s?.version !== 2 || s.agent !== agent.username) return false;
   if (s.mode === 'reset') return Object.keys(s).length === 3;
   return (
     s.mode === 'exact' &&
     Object.keys(s).length === 5 &&
-    agents[username].models.includes(s.model) &&
-    models[s.model].efforts.includes(s.effort)
+    options.models.some((model) => model.id === s.model && model.efforts.includes(s.effort))
   );
 }
 
-export function confirmed(value: unknown, request: Selection, messageId: number): Applied | null {
-  if (!value || typeof value !== 'object') return null;
-  const ack = value as Applied & {
-    messageId: number;
-    agent: string;
-    mode: string;
-    version: number;
-  };
+function resolved({ model, effort }: Applied) {
+  return effort && model ? model.replaceAll('{effort}', effort) : model;
+}
+
+export function confirmed(
+  value: unknown,
+  request: Selection,
+  messageId: number,
+  defaults?: Applied,
+): Applied | null {
+  const ack = value as Applied & Selection & { messageId: number };
+  const expected = request.mode === 'exact' ? request : defaults;
   if (
-    ack.messageId !== messageId ||
+    !expected ||
+    ack?.messageId !== messageId ||
+    Object.keys(ack).length !== 6 ||
     ack.agent !== request.agent ||
     ack.version !== request.version ||
-    ack.mode !== request.mode
+    ack.mode !== request.mode ||
+    ack.model !== resolved(expected) ||
+    ack.effort !== expected.effort
   )
-    return null;
-  const id = request.mode === 'exact' ? request.model : agents[request.agent].defaultModel;
-  if (request.mode === 'exact' && ack.effort !== request.effort) return null;
-  if (!models[id].efforts.includes(ack.effort) || ack.model !== id.replace('{effort}', ack.effort))
     return null;
   return { model: ack.model, effort: ack.effort };
 }
 
 export function describe(request: Selection, agentDefault: string) {
-  return request.mode === 'reset'
-    ? agentDefault
-    : `${request.model.replace('{effort}', request.effort)} · ${request.effort}`;
+  return request.mode === 'reset' ? agentDefault : `${resolved(request)} · ${request.effort}`;
 }

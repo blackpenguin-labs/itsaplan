@@ -143,7 +143,21 @@ const configFields = {
 };
 
 // An agent DTO (AiAgentRow from the service).
+const appliedSelection = t.Object({
+  model: t.Nullable(t.String()),
+  effort: t.Nullable(t.String()),
+});
 export const AiAgentResponse = t.Object({
+  chatSelection: t.Optional(
+    t.Nullable(
+      t.Object({
+        default: appliedSelection,
+        models: t.Array(
+          t.Object({ id: t.String(), label: t.String(), efforts: t.Array(t.String()) }),
+        ),
+      }),
+    ),
+  ),
   id: t.Number(),
   teamId: t.Number(),
   projects: t.Array(
@@ -296,6 +310,7 @@ export const ChatMessagesResponse = t.Object({
       id: t.String(),
       role: t.Union([t.Literal('user'), t.Literal('assistant')]),
       parts: t.Array(ChatPartResponse),
+      applied: t.Optional(appliedSelection),
       createdAt: t.String(),
       stopped: t.Optional(t.Boolean()),
     }),
@@ -325,6 +340,7 @@ export const HomeChatAgentListResponse = t.Array(
       'model',
       'modelProvider',
       'chatEnabled',
+      'chatSelection',
       'memoryEnabled',
       'invocationUrl',
       'lastSeenAt',

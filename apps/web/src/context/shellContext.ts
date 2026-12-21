@@ -1,3 +1,4 @@
+import type { ChatPrompt } from '@/utils/chatSelection';
 import { createContext, useContext } from 'react';
 import type { IssueOpenMode } from '@/lib/api/endpoints/userPreferences';
 import type { CustomField } from '@/lib/api/endpoints/customFields';
@@ -30,7 +31,7 @@ export type ShellContext = {
   noProjects: boolean;
   // Opens the side panel on a new conversation with the agent, sending `prompt` when given.
   // `fullscreen` stands the panel over the whole page.
-  onChatWithAgent: (agentId: number, open?: { prompt?: string; fullscreen?: boolean }) => void;
+  onChatWithAgent: (agentId: number, open?: { prompt?: ChatPrompt; fullscreen?: boolean }) => void;
   agentsPanelOpen: boolean;
   // Opens the agent editor on a new agent of the team. Null outside the home page.
   onCreateAgent: ((teamId: number) => void) | null;
@@ -48,7 +49,7 @@ export type ShellContext = {
 };
 
 // A conversation a page asked the agents panel to start.
-export type ChatRequest = { agentId: number; prompt: string | null };
+export type ChatRequest = { agentId: number; prompt: ChatPrompt | null };
 
 export const ShellCtx = createContext<ShellContext | null>(null);
 

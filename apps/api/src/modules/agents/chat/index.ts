@@ -14,7 +14,12 @@ import {
   type AiAgentRow,
 } from '../core/service';
 import { runnerAuth } from '../runner-auth';
-import { requested } from './selection';
+import {
+  LEGACY_PROTOCOL,
+  SELECTION_PROTOCOL,
+  CATALOG_LIMIT,
+} from '@repo/agent-tools/chat-selection';
+import { requested, refreshCatalog } from './selection';
 import { homeChatGuard } from '../home-chat';
 import {
   ChatAckResponse,
@@ -23,6 +28,7 @@ import {
   SendChatResponse,
   projectAgentParams,
   chatEventsBody,
+  claimChatBody,
   chatEventsQuery,
   chatMessageParams,
   chatResultBody,
@@ -287,14 +293,23 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
 
   .post(
     '/agent-chats/claim',
-    async ({ agent, request, set }) => {
-      const message = await claimNextMessage(agent, request.headers.get('x-chat-selection'));
-      if (message?.selection) set.headers['x-chat-selection'] = 'codex-v1';
+    async ({ agent, request, set, body }) => {
+      if (request.headers.get('x-chat-agent') === 'discover') {
+        set.headers['x-chat-agent'] = agent.username;
+        return { message: null };
+      }
+      if (Number(request.headers.get('content-length')) > CATALOG_LIMIT)
+        throw new HttpError(400, 'Chat catalog too large');
+      const message = await claimNextMessage(agent, request.headers.get('x-chat-selection'), body);
+      if (message?.selection)
+        set.headers['x-chat-selection'] =
+          message.selection.version === 1 ? LEGACY_PROTOCOL : SELECTION_PROTOCOL;
       return { message };
     },
     {
       runnerAgent: true,
-      response: { 200: ClaimChatResponse, ...errors(401, 403, 409) },
+      body: claimChatBody,
+      response: { 200: ClaimChatResponse, ...commonErrors, ...errors(409) },
       detail: {
         summary: 'Claim the next chat message',
         description:
@@ -333,9 +348,11 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
 
   .post(
     '/agent-chats/:messageId/heartbeat',
-    async ({ agent, params }) => {
+    async ({ agent, params, request }) => {
       const ack = await heartbeatMessage(agent.id, params.messageId);
       if (!ack) throw new HttpError(404, 'Message not found');
+      if (!ack.canceled && request.headers.get('x-chat-selection') === SELECTION_PROTOCOL)
+        await refreshCatalog(agent);
       return ack;
     },
     {

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./chat-selection": "./src/chat-selection.ts"
   },
   "scripts": {
     "lint": "eslint .",
