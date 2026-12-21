@@ -3,7 +3,7 @@ import type { ChatMessage, Client } from './client';
 import type { RunnerConfig } from './config';
 import { execute } from './execute';
 import { usableSession } from './presets';
-import { validSelection } from './selection';
+import { validSelection } from '@repo/agent-tools/chat-selection';
 
 // The command is the same one that handles a queued run; what differs is that its output
 // is reported while it is still being written, so the person waiting in the chat reads the
@@ -29,13 +29,14 @@ export async function answer(
   stop: AbortController,
 ): Promise<void> {
   const { selection } = message;
+  const catalog = selection && (await client.chatCatalog());
   if (Object.hasOwn(message, 'selection')) {
     // A selected turn is never retried: the wrapper starts a fresh CLI exactly once.
     if (
       !config.selectionWrapper ||
       message.attempts !== 1 ||
       !Number.isSafeInteger(message.id) ||
-      !validSelection(selection)
+      !validSelection(selection, catalog)
     ) {
       throw new Error('Unsupported chat selection');
     }
@@ -66,12 +67,17 @@ export async function answer(
     {
       id: message.id,
       selection,
+      defaults: catalog?.default,
       prompt: message.prompt,
       systemPrompt: message.systemPrompt,
       sessionId: message.sessionId,
       env: {
         ITSAPLAN_TRIGGER: 'chat',
-        ...(selection && { ITSAPLAN_SELECTION: JSON.stringify(selection) }),
+        ...(selection && {
+          ITSAPLAN_SELECTION: JSON.stringify(
+            selection.version === 2 ? { ...selection, message: message.id } : selection,
+          ),
+        }),
         ITSAPLAN_SYSTEM_PROMPT: message.systemPrompt,
         ITSAPLAN_THREAD_ID: message.threadId,
         ITSAPLAN_MESSAGE_ID: String(message.id),

@@ -27,13 +27,11 @@
   "removeFavorite": "Hapus dari favorit",
   "selection": {
     "model": "Model",
-    "noPreference": "Tanpa preferensi",
     "agentDefault": "Bawaan agen",
     "effort": "Upaya",
-    "invalid": "Periksa pilihan",
-    "invalidHint": "Model atau tingkat upaya yang dipilih tidak tersedia. Pilih lagi.",
+    "invalidHint": "Pilihan tersimpan tidak tersedia. Setelan bawaan agen digunakan.",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {Rendah} medium {Sedang} high {Tinggi} other {{level}}}"
+    "level": "{level, select, low {Rendah} medium {Sedang} high {Tinggi} xhigh {Sangat tinggi} max {Maksimum} other {{level}}}"
   },
   "noModel": "Model belum diatur",
   "copySession": "Salin ID sesi",

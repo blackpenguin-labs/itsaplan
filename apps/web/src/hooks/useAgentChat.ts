@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { streamAiAgentChat, streamAiAgentRun } from '@/lib/api/endpoints/agentChat';
 import { ApiError } from '@/lib/api/core/client';
 import type { AiChatMessage, AiChatPart, AiChatToolPart } from '@/lib/api/endpoints/agentChat';
-import type { Selection } from '@/utils/chatSelection';
+import type { Applied, Selection } from '@/utils/chatSelection';
 import { uuid } from '@/utils/uuid';
 import { useTranslations } from 'next-intl';
 
@@ -63,7 +63,12 @@ export type PendingMessage = { id: string; text: string; selection?: Selection }
 // transcript, marked stopped. An internal agent's run is bound to the stream, so
 // dropping it is the stop; an external one is answered on the operator's machine and is
 // stopped through the API, which its runner reads on its next report.
-export function useAgentChat(projectKey: string | null, agentId: number, external: boolean) {
+export function useAgentChat(
+  projectKey: string | null,
+  agentId: number,
+  external: boolean,
+  defaults?: Applied,
+) {
   const t = useTranslations('common.agentChat');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<ChatStatus>('ready');
@@ -114,7 +119,7 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
         for await (const event of stream(
           projectKey,
           agentId,
-          { prompt: text, threadId: threadRef.current, selection },
+          { prompt: text, threadId: threadRef.current, selection, defaults },
           stopper.signal,
         )) {
           switch (event.type) {
@@ -171,6 +176,10 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
               threadRef.current = event.threadId;
               setThreadId(event.threadId);
               break;
+            case 'selection-error':
+              failure = t(event.key);
+              setQueuePaused(true);
+              break;
             case 'error':
               failure = event.message;
               setQueuePaused(true);
@@ -217,7 +226,7 @@ export function useAgentChat(projectKey: string | null, agentId: number, externa
         );
       }
     },
-    [projectKey, agentId, external, t],
+    [projectKey, agentId, external, defaults, t],
   );
 
   const send = useCallback(

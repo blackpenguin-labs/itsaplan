@@ -1,6 +1,13 @@
 import type { AgUiEvent, ContextUsage } from './agui';
 import type { RunnerConfig } from './config';
-import { SELECTION_PROTOCOL, type Receipt, type Selection } from './selection';
+import {
+  LEGACY_PROTOCOL,
+  SELECTION_PROTOCOL,
+  type Receipt,
+  type Selection,
+  type Catalog,
+} from '@repo/agent-tools/chat-selection';
+import { readCatalog } from './selection';
 
 // The agent's API key is the whole authorization: it identifies the agent, and the server
 // only ever hands back that agent's work.
@@ -58,19 +65,29 @@ export class RequestError extends Error {
 }
 
 export class Client {
+  private catalog?: Promise<Catalog | undefined>;
   constructor(private readonly config: RunnerConfig) {}
+
+  refreshCatalog() {
+    this.catalog = readCatalog(this.config, this.config.name);
+    return this.catalog;
+  }
+
+  chatCatalog() {
+    return this.catalog ?? this.refreshCatalog();
+  }
 
   private async post(
     path: string,
     body?: unknown,
     timeoutMs = REQUEST_TIMEOUT_MS,
+    headers?: Record<string, string>,
   ): Promise<Response> {
     const res = await fetch(`${this.config.url}${path}`, {
       method: 'POST',
       headers: {
         'x-api-key': this.config.apiKey,
-        ...(path === '/agent-chats/claim' &&
-          this.config.selectionWrapper && { 'x-chat-selection': SELECTION_PROTOCOL }),
+        ...headers,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -133,10 +150,31 @@ export class Client {
   }
 
   async claimChat(): Promise<ChatMessage | null> {
-    const res = await this.post('/agent-chats/claim', undefined, CHAT_CLAIM_TIMEOUT_MS);
+    if (this.config.selectionWrapper && (!this.config.name || this.config.name.startsWith('#'))) {
+      const identity = await this.post('/agent-chats/claim', undefined, REQUEST_TIMEOUT_MS, {
+        'x-chat-agent': 'discover',
+      });
+      const name = identity.headers.get('x-chat-agent');
+      if (!name) return ((await identity.json()) as { message: ChatMessage | null }).message;
+      this.config.name = name;
+      this.refreshCatalog();
+    }
+    const catalog = await this.chatCatalog();
+    const res = await this.post(
+      '/agent-chats/claim',
+      catalog,
+      CHAT_CLAIM_TIMEOUT_MS,
+      catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined,
+    ).catch((error: unknown) => {
+      // A rejected advertisement must leave the next plain chat poll usable.
+      if (catalog && error instanceof RequestError && error.status === 400)
+        this.catalog = Promise.resolve(undefined);
+      throw error;
+    });
     const body = (await res.json()) as { message: ChatMessage | null };
     // The server confirms the protocol exactly when it hands over a selection.
-    const expected = Object.hasOwn(body.message ?? {}, 'selection') ? SELECTION_PROTOCOL : null;
+    const protocol = body.message?.selection?.version === 1 ? LEGACY_PROTOCOL : SELECTION_PROTOCOL;
+    const expected = Object.hasOwn(body.message ?? {}, 'selection') ? protocol : null;
     if (res.headers.get('x-chat-selection') !== expected) {
       throw new Error('Incomplete chat selection');
     }
@@ -157,7 +195,17 @@ export class Client {
   // True when the member stopped the answer. This is how a command that is writing
   // nothing learns of the stop.
   async chatHeartbeat(messageId: number): Promise<boolean> {
-    return canceled(await this.post(`/agent-chats/${messageId}/heartbeat`));
+    const headers = (await this.chatCatalog())
+      ? { 'x-chat-selection': SELECTION_PROTOCOL }
+      : undefined;
+    return canceled(
+      await this.post(
+        `/agent-chats/${messageId}/heartbeat`,
+        undefined,
+        REQUEST_TIMEOUT_MS,
+        headers,
+      ),
+    );
   }
 
   // `usage` is the size of the context the answer left behind. Left out where the

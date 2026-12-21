@@ -27,13 +27,11 @@
   "removeFavorite": "Remove from favorites",
   "selection": {
     "model": "Model",
-    "noPreference": "No preference",
     "agentDefault": "Agent default",
     "effort": "Effort",
-    "invalid": "Check selection",
-    "invalidHint": "The selected model or effort is unavailable. Choose again.",
+    "invalidHint": "Saved choice unavailable. Using the agent default.",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {Low} medium {Medium} high {High} other {{level}}}"
+    "level": "{level, select, low {Low} medium {Medium} high {High} xhigh {Extra high} max {Maximum} other {{level}}}"
   },
   "noModel": "No model set",
   "copySession": "Copy session id",

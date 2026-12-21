@@ -111,6 +111,7 @@ export type ChatPart =
 // turn is folded into the parts of the turn that called it. `stopped` marks an answer
 // the member ended part-way.
 export type ChatMessageDTO = {
+  applied?: { model: string | null; effort: string | null };
   id: string;
   role: 'user' | 'assistant';
   parts: ChatPart[];

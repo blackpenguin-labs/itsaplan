@@ -27,13 +27,11 @@
   "removeFavorite": "Rimuovi dai preferiti",
   "selection": {
     "model": "Modello",
-    "noPreference": "Nessuna preferenza",
     "agentDefault": "Predefinito dell’agente",
     "effort": "Impegno",
-    "invalid": "Controlla la selezione",
-    "invalidHint": "Il modello o il livello di impegno selezionato non è disponibile. Scegli di nuovo.",
+    "invalidHint": "Scelta salvata non disponibile. Si usa il valore predefinito dell’agente.",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {Basso} medium {Medio} high {Alto} other {{level}}}"
+    "level": "{level, select, low {Basso} medium {Medio} high {Alto} xhigh {Molto alto} max {Massimo} other {{level}}}"
   },
   "noModel": "Nessun modello impostato",
   "copySession": "Copia id sessione",

@@ -355,6 +355,7 @@
         "itsaplan-runner": "./dist/cli.js",
       },
       "devDependencies": {
+        "@repo/agent-tools": "workspace:*",
         "@repo/eslint-config": "workspace:*",
         "@types/bun": "latest",
         "@types/node": "^26.6.5",

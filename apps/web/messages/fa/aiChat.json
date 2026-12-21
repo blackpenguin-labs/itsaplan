@@ -27,13 +27,11 @@
   "removeFavorite": "حذف از موردعلاقه‌ها",
   "selection": {
     "model": "مدل",
-    "noPreference": "بدون ترجیح",
     "agentDefault": "پیش‌فرض عامل",
     "effort": "میزان تلاش",
-    "invalid": "بررسی انتخاب",
-    "invalidHint": "مدل یا سطح تلاش انتخاب‌شده در دسترس نیست. دوباره انتخاب کنید.",
+    "invalidHint": "انتخاب ذخیره‌شده موجود نیست. پیش‌فرض عامل استفاده می‌شود.",
     "exact": "⁦{model}⁩ · {effort}",
-    "level": "{level, select, low {کم} medium {متوسط} high {زیاد} other {{level}}}"
+    "level": "{level, select, low {کم} medium {متوسط} high {زیاد} xhigh {بسیار زیاد} max {حداکثر} other {{level}}}"
   },
   "noModel": "مدلی تنظیم نشده",
   "copySession": "کپی شناسه نشست",

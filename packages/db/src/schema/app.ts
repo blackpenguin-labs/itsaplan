@@ -1002,6 +1002,14 @@ export const agentRunTrace = pgTable(
   (t) => [primaryKey({ columns: [t.runId, t.attempt] })],
 );
 
+export const agentChatCatalog = pgTable('agent_chat_catalog', {
+  agentId: integer('agent_id')
+    .primaryKey()
+    .references(() => aiAgent.id, { onDelete: 'cascade' }),
+  catalog: jsonb('catalog').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
+
 // A conversation between one member and one external agent. The internal agents'
 // threads are held by Mastra's own store; an external agent is driven by a runner on
 // its operator's machine, which has no memory of its own, so the conversation lives

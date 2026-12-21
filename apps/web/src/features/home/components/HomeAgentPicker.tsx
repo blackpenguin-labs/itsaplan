@@ -44,7 +44,7 @@ export default function HomeAgentPicker({
           type="button"
           variant="ghost"
           aria-label={`${t('agent')}: ${selected.name}`}
-          className="h-8 max-w-80 gap-2 rounded-lg bg-muted ps-1 pe-2 hover:bg-accent"
+          className="h-8 max-w-[min(100%,20rem)] min-w-0 shrink gap-2 rounded-lg bg-muted ps-1 pe-2 hover:bg-accent"
         >
           <AgentMark name={selected.name} image={selected.image} strong />
           <span dir="auto" className="truncate">

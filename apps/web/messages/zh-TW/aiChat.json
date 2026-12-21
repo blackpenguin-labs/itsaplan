@@ -27,13 +27,11 @@
   "removeFavorite": "取消收藏",
   "selection": {
     "model": "模型",
-    "noPreference": "無偏好",
     "agentDefault": "代理程式預設值",
     "effort": "推理強度",
-    "invalid": "檢查選擇",
-    "invalidHint": "所選的模型或推理強度無法使用，請重新選擇。",
+    "invalidHint": "已儲存的選擇無法使用。將使用代理程式的預設值。",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {低} medium {中} high {高} other {{level}}}"
+    "level": "{level, select, low {低} medium {中} high {高} xhigh {很高} max {最高} other {{level}}}"
   },
   "noModel": "未設定模型",
   "copySession": "複製工作階段 ID",

@@ -27,13 +27,11 @@
   "removeFavorite": "Прибрати з обраного",
   "selection": {
     "model": "Модель",
-    "noPreference": "Без уподобань",
     "agentDefault": "Типове для агента",
     "effort": "Зусилля",
-    "invalid": "Перевірте вибір",
-    "invalidHint": "Вибрана модель або рівень зусилля недоступні. Виберіть ще раз.",
+    "invalidHint": "Збережений вибір недоступний. Застосовано типове налаштування агента.",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {Низьке} medium {Середнє} high {Високе} other {{level}}}"
+    "level": "{level, select, low {Низьке} medium {Середнє} high {Високе} xhigh {Дуже високе} max {Максимальне} other {{level}}}"
   },
   "noModel": "Модель не задано",
   "copySession": "Скопіювати ідентифікатор сесії",

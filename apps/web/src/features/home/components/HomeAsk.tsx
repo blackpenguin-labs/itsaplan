@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { ChatSelection } from '@/components/common/agent-chat/ChatSelection';
+import { useChatSelection } from '@/components/common/agent-chat/useChatSelection';
 import { useShell } from '@/context/shellContext';
 import { useAgentCreateTeams } from '@/hooks/useAgentCreateTeams';
 import { useChatAgents } from '@/hooks/useChatAgents';
@@ -24,6 +26,7 @@ export default function HomeAsk() {
   const input = useRef<HTMLInputElement>(null);
   const agent = agents.find((one) => one.id === agentId) ?? agents[0] ?? null;
 
+  const choice = useChatSelection(agent);
   if (!canChat || agentsPanelOpen || !loaded) return null;
   const create = onCreateAgent && teams.length > 0 ? onCreateAgent : null;
   if (!agent) return <HomeAskEmpty teams={teams} onCreate={create} />;
@@ -31,7 +34,10 @@ export default function HomeAsk() {
   const text = prompt.trim();
   const send = () => {
     if (!text) return;
-    onChatWithAgent(agent.id, { prompt: text, fullscreen: true });
+    onChatWithAgent(agent.id, {
+      prompt: { text, selection: choice.forMessage(text) },
+      fullscreen: true,
+    });
     setPrompt('');
   };
 
@@ -51,9 +57,9 @@ export default function HomeAsk() {
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={t('placeholder')}
           aria-label={t('placeholder')}
-          className="bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground"
+          className="min-w-0 bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground"
         />
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <HomeAgentPicker
             agents={agents}
             selected={agent}
@@ -61,6 +67,7 @@ export default function HomeAsk() {
             onSelect={setAgentId}
             onCreateAgent={create}
           />
+          <ChatSelection {...choice} home />
           <Button
             type="submit"
             size="icon-sm"

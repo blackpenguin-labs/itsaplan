@@ -1,69 +1,86 @@
+import { agentChatCatalog, db } from '@repo/db';
+import { and, eq, sql } from 'drizzle-orm';
+import {
+  CATALOG_LIMIT,
+  LEGACY_PROTOCOL,
+  SELECTION_PROTOCOL,
+  validCatalog,
+  validReceipt,
+  validSelection,
+  type Applied,
+  type Catalog,
+  type Selection,
+} from '@repo/agent-tools/chat-selection';
 import { HttpError } from '#shared/lib';
 import type { AiAgentRow } from '../core/service';
 import type { RunnerAgent } from '../runner/service';
 
-type Options = { model: string; effort: string };
-export type Selection = { version: 1; agent: 'codex' } & (
-  { mode: 'reset' } | ({ mode: 'exact' } & Options)
-);
+const expiresAt = sql`now() + interval '60 seconds'`;
 
-// Only an authenticated long poll advertises support. Presence alone (an old
-// runner also touches lastSeenAt) is insufficient. Process-local, fail closed.
-const availableUntil = new Map<number, number>();
+export type Advertisement = { version: number; catalog?: Catalog };
 
-export function advertise(agent: RunnerAgent, protocol: string | null) {
-  if (protocol !== 'codex-v1' || agent.username !== 'codex') return false;
-  availableUntil.set(agent.id, Date.now() + 60_000);
-  return true;
+export async function advertise(
+  agent: RunnerAgent,
+  protocol: string | null,
+  catalog: unknown,
+): Promise<Advertisement> {
+  if (protocol !== SELECTION_PROTOCOL) {
+    if (catalog != null) throw new HttpError(400, 'Unsupported chat catalog protocol');
+    await db.delete(agentChatCatalog).where(eq(agentChatCatalog.agentId, agent.id));
+    return { version: protocol === LEGACY_PROTOCOL ? 1 : 0 };
+  }
+  if (
+    !validCatalog(catalog, agent.username) ||
+    Buffer.byteLength(JSON.stringify(catalog)) > CATALOG_LIMIT
+  )
+    throw new HttpError(400, 'Invalid chat catalog');
+  await db
+    .insert(agentChatCatalog)
+    .values({ agentId: agent.id, catalog, expiresAt })
+    .onConflictDoUpdate({ target: agentChatCatalog.agentId, set: { catalog, expiresAt } });
+  return { version: catalog.models.length ? 2 : 0, catalog };
 }
 
-function allowed({ model, effort }: Options) {
+export async function refreshCatalog(agent: RunnerAgent) {
+  await db
+    .update(agentChatCatalog)
+    .set({ expiresAt })
+    .where(
+      and(
+        eq(agentChatCatalog.agentId, agent.id),
+        sql`${agentChatCatalog.catalog}->>'agent' = ${agent.username}`,
+      ),
+    );
+}
+
+// Keep the reset target immutable even if a different catalog arrives during the turn.
+export type Snapshot = Selection & { default?: Applied };
+
+export function requested(agent: AiAgentRow, value: unknown): Snapshot {
+  const options = agent.chatSelection;
+  if (!options || agent.invocationUrl || agent.username !== (value as Selection)?.agent)
+    throw new HttpError(409, 'No compatible chat runner');
+  if (!validSelection(value, { ...options, version: 2, agent: agent.username }))
+    throw new HttpError(400, 'Unsupported chat selection');
+  return value.mode === 'reset' ? { ...value, default: options.default } : value;
+}
+
+export function claimedSelection(snapshot: Snapshot): Selection {
+  const { version, agent, mode } = snapshot;
+  return mode === 'reset' ? { version, agent, mode } : snapshot;
+}
+
+export function stillOffered(snapshot: Snapshot, catalog: Catalog) {
+  if (!validSelection(claimedSelection(snapshot), catalog)) return false;
   return (
-    (model === 'gpt-6.3-astra' || model === 'gpt-6.2-sol') &&
-    ['low', 'medium', 'high'].includes(effort)
+    snapshot.mode === 'exact' ||
+    (snapshot.default?.model === catalog.default.model &&
+      snapshot.default.effort === catalog.default.effort)
   );
 }
 
-export function parseSelection(value: unknown): Selection {
-  // Validate before any normalization can drop extra fields from a reset.
-  const s = value as Selection;
-  if (s?.version === 1 && s.agent === 'codex') {
-    const size = Object.keys(s).length;
-    if (s.mode === 'reset' && size === 3) return s;
-    if (s.mode === 'exact' && size === 5 && allowed(s)) return s;
-  }
-  throw new HttpError(400, 'Unsupported chat selection');
-}
-
-export function requested(agent: AiAgentRow, value: unknown) {
-  const selection = parseSelection(value);
-  if (
-    agent.username !== selection.agent ||
-    agent.invocationUrl ||
-    (availableUntil.get(agent.id) ?? 0) <= Date.now()
-  ) {
-    throw new HttpError(409, 'No compatible chat runner');
-  }
-  return selection;
-}
-
 export function checkReceipt(snapshot: unknown, id: number, value: unknown) {
-  const s = parseSelection(snapshot);
-  const applied = value as Options & {
-    version: number;
-    agent: string;
-    mode: string;
-    messageId: number;
-  };
-  if (
-    applied?.messageId !== id ||
-    applied.version !== s.version ||
-    applied.agent !== s.agent ||
-    applied.mode !== s.mode ||
-    Object.keys(applied).length !== 6 ||
-    !allowed(applied) ||
-    (s.mode === 'exact' && (s.model !== applied.model || s.effort !== applied.effort))
-  ) {
+  const s = snapshot as Snapshot | null;
+  if (!s || !validReceipt(value, id, s, s.default))
     throw new HttpError(400, 'Mismatched chat selection receipt');
-  }
 }

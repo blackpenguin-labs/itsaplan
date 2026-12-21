@@ -27,13 +27,11 @@
   "removeFavorite": "즐겨찾기 제거",
   "selection": {
     "model": "모델",
-    "noPreference": "선호 설정 없음",
     "agentDefault": "에이전트 기본값",
     "effort": "추론 강도",
-    "invalid": "선택 확인",
-    "invalidHint": "선택한 모델 또는 추론 강도를 사용할 수 없습니다. 다시 선택하세요.",
+    "invalidHint": "저장된 선택을 사용할 수 없어 에이전트 기본값을 사용합니다.",
     "exact": "{model} · {effort}",
-    "level": "{level, select, low {낮음} medium {보통} high {높음} other {{level}}}"
+    "level": "{level, select, low {낮음} medium {보통} high {높음} xhigh {매우 높음} max {최대} other {{level}}}"
   },
   "noModel": "설정된 모델 없음",
   "copySession": "세션 ID 복사",

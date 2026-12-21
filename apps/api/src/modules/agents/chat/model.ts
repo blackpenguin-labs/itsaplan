@@ -21,6 +21,8 @@ export const runnerMessageParams = t.Object({ messageId: t.Numeric() });
 
 export const homeChatMessageParams = t.Object({ agentId: t.Numeric(), messageId: t.Numeric() });
 
+export const claimChatBody = t.Optional(t.Unknown());
+
 export const sendChatBody = t.Object({
   selection: t.Optional(t.Never()),
   prompt: t.String({ minLength: 1, description: 'Message to send the agent.' }),

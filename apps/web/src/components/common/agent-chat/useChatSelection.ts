@@ -1,48 +1,70 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { ChatAgent } from '@/lib/api/endpoints/agents';
 import { optionsFor, validSelection, type Selection } from '@/utils/chatSelection';
 
-function restore(key: string | null, agent: string): Selection | 'invalid' | undefined {
-  if (!key || typeof window === 'undefined') return;
-  let raw;
+const changed = 'chat-selection-changed';
+const memory = new Map<string, string | null>();
+
+function subscribe(update: () => void) {
+  window.addEventListener('storage', update);
+  window.addEventListener(changed, update);
+  return () => {
+    window.removeEventListener('storage', update);
+    window.removeEventListener(changed, update);
+  };
+}
+
+function read(key: string) {
+  if (memory.has(key)) return memory.get(key) ?? null;
   try {
-    raw = sessionStorage.getItem(key);
+    return window.localStorage.getItem(key);
   } catch {
-    return;
+    return null;
   }
-  if (!raw) return;
+}
+
+function restore(raw: string | null, agent: ChatAgent | null) {
+  if (raw === null || !agent) return;
   try {
     const saved: unknown = JSON.parse(raw);
     if (validSelection(saved, agent)) return saved;
   } catch {
-    // A broken selection must not silently turn into a standard run.
+    // Invalid storage has the same hint as a removed option.
   }
-  return 'invalid';
 }
 
-// ChatPanelSession mounts a separate thread per session and remounts on agent change.
-// The first POST gives a new chat its permanent key without changing the draft.
-export function useChatSelection(agent: ChatAgent, project: string | null, thread: string | null) {
+export function useChatSelection(agent: ChatAgent | null) {
   const options = optionsFor(agent);
-  const key =
-    options && thread
-      ? 'chatSelection:' + JSON.stringify([project, agent.teamId, agent.id, agent.username, thread])
-      : null;
-  const [choice, change] = useState(() => restore(key, agent.username));
-  useEffect(() => {
-    if (!key || choice === 'invalid') return;
-    try {
-      if (choice) sessionStorage.setItem(key, JSON.stringify(choice));
-      else sessionStorage.removeItem(key);
-    } catch {
-      // As with the upstream chat, storage is optional.
-    }
-  }, [key, choice]);
+  const key = options && agent ? 'chatSelection:' + JSON.stringify([agent.teamId, agent.id]) : null;
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => key && read(key),
+    () => null,
+  );
+  const selection = restore(raw, agent);
+  const invalid = raw !== null && !selection;
 
-  const invalid =
-    !!options && (choice === 'invalid' || (!!choice && !validSelection(choice, agent.username)));
-  const selection = options && !invalid && choice !== 'invalid' ? choice : undefined;
-  return { options, selection, invalid, change, username: agent.username };
+  function change(choice?: Selection) {
+    if (!key) return;
+    try {
+      if (choice) window.localStorage.setItem(key, JSON.stringify(choice));
+      else window.localStorage.removeItem(key);
+      memory.delete(key);
+    } catch {
+      memory.set(key, choice ? JSON.stringify(choice) : null);
+    }
+    window.dispatchEvent(new Event(changed));
+  }
+
+  function forMessage(text: string) {
+    const commands = text.match(
+      /^(?:\/(?:projekt|hilfe|modell|effort|standard)\b[^\n]*(?:\n|$))+/i,
+    )?.[0];
+    if (commands && /^\/(?:modell|effort|standard)\b/im.test(commands)) change();
+    return commands ? undefined : selection;
+  }
+
+  return { options, selection, invalid, change, forMessage, username: agent?.username };
 }

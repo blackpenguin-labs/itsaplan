@@ -32,8 +32,8 @@ export function AgentContextSize({
         >
           {compactUnit ? (
             <>
-              <span className="@max-sm:hidden">{label}</span>
-              <span className="hidden @max-sm:inline" dir="ltr">
+              <span className="@max-sm:sr-only">{label}</span>
+              <span className="hidden @max-sm:inline" aria-hidden="true" dir="ltr">
                 {size}
               </span>
             </>

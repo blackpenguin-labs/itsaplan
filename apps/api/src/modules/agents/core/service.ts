@@ -1,6 +1,7 @@
 import {
   db,
   aiAgent,
+  agentChatCatalog,
   user,
   apikey,
   project,
@@ -29,6 +30,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import type { Catalog } from '@repo/agent-tools/chat-selection';
 import { auth } from '@repo/auth';
 import { iso, HttpError, likePattern, rethrowDuplicate } from '#shared/lib';
 import { getCredentialById } from '../integrations/service';
@@ -104,6 +106,7 @@ export interface AgentProject {
 }
 
 export interface AiAgentRow {
+  chatSelection?: Pick<Catalog, 'default' | 'models'> | null;
   id: number;
   teamId: number;
   userId: string;
@@ -164,6 +167,7 @@ export interface AiAgentRow {
 }
 
 function mapAgent(row: {
+  catalog: Catalog | null;
   id: number;
   teamId: number;
   projects: AgentProject[];
@@ -203,6 +207,14 @@ function mapAgent(row: {
     id: row.id,
     teamId: row.teamId,
     projects: row.projects,
+    chatSelection:
+      row.kind === 'external' &&
+      !row.invocationUrl &&
+      row.chatEnabled &&
+      row.catalog?.agent === row.username &&
+      row.catalog.models.length
+        ? { default: row.catalog.default, models: row.catalog.models }
+        : null,
     userId: row.userId,
     name: row.name,
     username: row.username,
@@ -238,6 +250,8 @@ function mapAgent(row: {
 }
 
 const agentColumns = {
+  catalog: sql<Catalog | null>`(select ${agentChatCatalog.catalog} from ${agentChatCatalog}
+    where ${agentChatCatalog.agentId} = ${aiAgent.id} and ${agentChatCatalog.expiresAt} > now())`,
   id: aiAgent.id,
   teamId: aiAgent.teamId,
   // The projects of the agent's own team it is a member of. A membership in a project

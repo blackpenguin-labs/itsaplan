@@ -16,28 +16,35 @@ const agent = (patch: Partial<ChatAgent> = {}) =>
     kind: 'external',
     invocationUrl: null,
     chatEnabled: true,
+    chatSelection: {
+      default: { model: 'gpt-6.2-sol', effort: null },
+      models: [
+        { id: 'gpt-6.3-astra', label: 'Model A', efforts: ['high'] },
+        { id: 'gpt-6.2-sol', label: 'Model B', efforts: ['low', 'high'] },
+      ],
+    },
     ...patch,
   }) as ChatAgent;
 
 const exact = {
-  version: 1,
+  version: 2,
   agent: 'codex',
   mode: 'exact',
   model: 'gpt-6.2-sol',
   effort: 'high',
 } as const;
-const reset = { version: 1, agent: 'codex', mode: 'reset' } as const;
+const reset = { version: 2, agent: 'codex', mode: 'reset' } as const;
 
 describe('chat selection options', () => {
   it('offers the catalog models for a chat-enabled external agent', () => {
     assert.deepEqual(
-      optionsFor(agent())?.map((o) => o.id),
+      optionsFor(agent())?.models.map((o) => o.id),
       ['gpt-6.3-astra', 'gpt-6.2-sol'],
     );
   });
 
   it('offers nothing for other agents, internal agents or invocation urls', () => {
-    assert.equal(optionsFor(agent({ username: 'agent-a' })), undefined);
+    assert.equal(optionsFor(agent({ chatSelection: null })), undefined);
     assert.equal(optionsFor(agent({ kind: 'internal' } as Partial<ChatAgent>)), undefined);
     assert.equal(optionsFor(agent({ invocationUrl: 'https://agent.example.com' })), undefined);
     assert.equal(optionsFor(agent({ chatEnabled: false })), undefined);
@@ -46,17 +53,17 @@ describe('chat selection options', () => {
 
 describe('chat selection validation', () => {
   it('accepts an exact selection from the catalog and a reset', () => {
-    assert.equal(validSelection(exact, 'codex'), true);
-    assert.equal(validSelection(reset, 'codex'), true);
+    assert.equal(validSelection(exact, agent()), true);
+    assert.equal(validSelection(reset, agent()), true);
   });
 
   it('rejects unknown models, efforts, agents and extra fields', () => {
-    assert.equal(validSelection({ ...exact, model: 'model-a' }, 'codex'), false);
-    assert.equal(validSelection({ ...exact, effort: 'max' }, 'codex'), false);
-    assert.equal(validSelection(exact, 'agent-a'), false);
-    assert.equal(validSelection({ ...reset, model: 'gpt-6.2-sol' }, 'codex'), false);
-    assert.equal(validSelection({ ...exact, version: 2 }, 'codex'), false);
-    assert.equal(validSelection(null, 'codex'), false);
+    assert.equal(validSelection({ ...exact, model: 'model-a' }, agent()), false);
+    assert.equal(validSelection({ ...exact, effort: 'max' }, agent()), false);
+    assert.equal(validSelection(exact, agent({ username: 'agent-a' })), false);
+    assert.equal(validSelection({ ...reset, model: 'gpt-6.2-sol' }, agent()), false);
+    assert.equal(validSelection({ ...exact, version: 3 }, agent()), false);
+    assert.equal(validSelection(null, agent()), false);
   });
 });
 
@@ -64,7 +71,7 @@ describe('chat selection receipt', () => {
   const ack = {
     messageId: 5,
     agent: 'codex',
-    version: 1,
+    version: 2,
     mode: 'exact',
     model: 'gpt-6.2-sol',
     effort: 'high',
@@ -72,13 +79,24 @@ describe('chat selection receipt', () => {
 
   it('returns what the runner applied when it matches the request', () => {
     assert.deepEqual(confirmed(ack, exact, 5), { model: 'gpt-6.2-sol', effort: 'high' });
-    assert.deepEqual(confirmed({ ...ack, mode: 'reset', effort: 'medium' }, reset, 5), {
-      model: 'gpt-6.2-sol',
-      effort: 'medium',
-    });
+    assert.deepEqual(
+      confirmed({ ...ack, mode: 'reset', effort: null }, reset, 5, agent().chatSelection!.default),
+      {
+        model: 'gpt-6.2-sol',
+        effort: null,
+      },
+    );
   });
 
   it('refuses a receipt for another message, model or effort', () => {
+    assert.equal(
+      confirmed({ ...ack, mode: 'reset' }, reset, 5, agent().chatSelection!.default),
+      null,
+    );
+    const defaults = { model: 'provider/model:{effort}', effort: 'max' };
+    const applied = { model: 'provider/model:max', effort: 'max' };
+    assert.deepEqual(confirmed({ ...ack, ...applied, mode: 'reset' }, reset, 5, defaults), applied);
+    assert.deepEqual(confirmed({ ...ack, ...applied }, { ...exact, ...defaults }, 5), applied);
     assert.equal(confirmed(ack, exact, 6), null);
     assert.equal(confirmed({ ...ack, model: 'gpt-6.3-astra' }, exact, 5), null);
     assert.equal(confirmed({ ...ack, effort: 'low' }, exact, 5), null);

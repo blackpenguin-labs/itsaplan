@@ -7,15 +7,22 @@ import { runTask } from './run';
 // task is the same whether the runner claimed it or the instance sent it.
 
 const HEARTBEAT_MS = 60_000;
+// Renew the 60-second catalog lease even when every chat slot is busy.
+const CATALOG_HEARTBEAT_MS = 20_000;
 
 export type Log = (message: string) => void;
 
 // A task can take much longer than the server's lease; without this it would be handed
 // out again mid-flight.
-async function withHeartbeat<T>(log: Log, beat: () => Promise<void>, work: Promise<T>): Promise<T> {
+async function withHeartbeat<T>(
+  log: Log,
+  beat: () => Promise<void>,
+  work: Promise<T>,
+  interval = HEARTBEAT_MS,
+): Promise<T> {
   const timer = setInterval(() => {
     beat().catch((err) => log(`heartbeat failed: ${String(err)}`));
-  }, HEARTBEAT_MS);
+  }, interval);
   try {
     return await work;
   } finally {
@@ -82,6 +89,7 @@ export async function handleChat(
         if (await client.chatHeartbeat(message.id)) stop.abort();
       },
       answer(config, client, message, stop),
+      config.selectionWrapper ? CATALOG_HEARTBEAT_MS : HEARTBEAT_MS,
     );
   } catch (err) {
     // Without a reported failure the chat waits for an answer that is no longer coming.

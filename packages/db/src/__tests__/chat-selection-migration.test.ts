@@ -217,6 +217,25 @@ describe('chat selection migration', () => {
   );
 
   it(
+    'rolls back only the catalog and can migrate it again',
+    async () => {
+      await migrate();
+      const [before] = await sql`select to_regclass('agent_chat_catalog')::text as catalog`;
+      expect(before.catalog).toBe('agent_chat_catalog');
+      const rollback = await Bun.file(join(buildFolder, 'rollback/0253_chat_catalog.sql')).text();
+      await sql.unsafe(rollback).simple();
+      const [after] = await sql`select to_regclass('agent_chat_catalog')::text as catalog`;
+      expect(after.catalog).toBeNull();
+      await expectRecorded();
+      for (const objects of Object.values(await shape(sql))) expect(objects).toHaveLength(1);
+      await migrate();
+      const [again] = await sql`select to_regclass('agent_chat_catalog')::text as catalog`;
+      expect(again).toEqual(before);
+    },
+    2 * testTimeoutMs,
+  );
+
+  it(
     'records the migration and preserves existing schema objects',
     async () => {
       await migrate(source, true);

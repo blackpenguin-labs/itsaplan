@@ -8,6 +8,13 @@
       "when": 1797798980162,
       "tag": "0252_chat_selection",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797885380162,
+      "tag": "0253_chat_catalog",
+      "breakpoints": true
     }
   ]
 }

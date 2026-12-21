@@ -170,9 +170,13 @@ describe('useChatSessions', () => {
   it('opens a new chat with the question to send, until it is sent', async () => {
     await render();
     await run(() => chats.openThread(thread('a')));
-    await run(() => chats.newChat(2, 'What is late?'));
+    const prompt = {
+      text: 'What is late?',
+      selection: { version: 2, agent: 'agent-b', mode: 'exact', model: 'model-b', effort: 'max' },
+    } as const;
+    await run(() => chats.newChat(2, prompt));
     assert.deepEqual(shown(), [2, null]);
-    assert.equal(chats.active!.prompt, 'What is late?');
+    assert.deepEqual(chats.active!.prompt, prompt);
     await run(() => chats.promptSent(chats.active!.id));
     assert.equal(chats.active!.prompt, null);
   });
