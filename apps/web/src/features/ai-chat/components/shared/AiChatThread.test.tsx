@@ -316,11 +316,24 @@ describe('chat model and effort picker', () => {
     assert.equal(wraps(), true);
   });
 
-  it('keeps the existing row for a fresh chat, a conversation without details, and home chat', async () => {
+  it('compacts a workspace conversation with a session badge and token count', async () => {
+    await renderWithPicker(exactChoice, 'en', { projectKey: null, contextTokens: 128_000 });
+    const row = document.querySelector('[data-align="block-end"]')!;
+    const [switcher, modelPicker, session] = row.querySelectorAll('button');
+    assert.ok(row.classList.contains('@max-sm:flex-wrap'));
+    assert.ok(switcher.querySelector('.truncate')?.classList.contains('@max-sm:hidden'));
+    assert.ok(modelPicker.classList.contains('@max-sm:min-w-min'));
+    assert.equal(modelPicker.textContent, 'GPT-6.3 Astra · High');
+    assert.equal(session.textContent, aiChat.sessionLabel);
+    const tokens = row.querySelector('[title="128.0k tokens"]');
+    assert.equal(tokens?.children[1].textContent, '128.0k');
+    assert.ok(tokens?.children[1].classList.contains('@max-sm:inline'));
+  });
+
+  it('keeps the existing row for a fresh chat and a conversation without details', async () => {
     for (const conversation of [
       { projectKey: 'demo', threadId: null },
       { projectKey: 'demo', cliSessionId: null, contextTokens: null },
-      { contextTokens: 128_000 },
     ]) {
       await renderWithPicker(undefined, 'en', conversation);
       const row = document.querySelector('[data-align="block-end"]')!;

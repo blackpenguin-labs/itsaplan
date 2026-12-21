@@ -143,10 +143,7 @@ export function AiChatThread({
   if (restoring) return <AiChatThreadSkeleton />;
 
   const compactComposer =
-    projectKey !== null &&
-    threadId !== null &&
-    !!choice.options &&
-    (!!cliSessionId || contextTokens != null);
+    threadId !== null && !!choice.options && (!!cliSessionId || contextTokens != null);
 
   return (
     <AgentChatPanel
