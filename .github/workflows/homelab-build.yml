@@ -1,0 +1,117 @@
+name: Homelab build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Verify source commit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the homelab branch
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/homelab ]]; then
+            echo '::error::Select the homelab branch when dispatching this workflow.'
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check commit ancestry
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/homelab; then
+            echo '::error::The selected commit must be in the history of homelab.'
+            exit 1
+          fi
+
+  images:
+    name: Build and push ${{ matrix.service }}
+    needs: source
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, web]
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        id: build
+        with:
+          context: .
+          file: apps/${{ matrix.service }}/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Summarize image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          printf 'Image `%s:%s`\n\nDigest `%s@%s`\n' \
+            "$IMAGE" "$GITHUB_SHA" "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  runner:
+    name: Build runner tarball
+    needs: source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Build and pack the runner
+        shell: bash
+        run: |
+          bun --filter='@itsaplan/runner' run build
+          version=$(bun -p 'require("./packages/runner/package.json").version')
+          version="$version-homelab-$GITHUB_SHA"
+          bun --cwd=packages/runner pm pkg set "version=$version"
+
+          artifact="$RUNNER_TEMP/runner"
+          tarball="itsaplan-runner-$GITHUB_SHA.tgz"
+          mkdir -p "$artifact"
+          bun --cwd=packages/runner pm pack --ignore-scripts --filename "$artifact/$tarball"
+
+          cd "$artifact"
+          sha256sum "$tarball" > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
+          printf 'Runner version `%s`\n\nSource commit `%s`\n\n```text\n%s\n```\n' \
+            "$version" "$GITHUB_SHA" "$(cat SHA256SUMS)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: itsaplan-runner-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runner/
+          if-no-files-found: error
