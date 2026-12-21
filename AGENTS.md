@@ -11,8 +11,7 @@ Branch `custom` carries this fork's changes and is the base for every pull reque
 
 ### Everything here is public
 
-Code, tests, fixtures, docs, commit messages, branch names, PR titles and bodies,
-review comments and screenshots are all public. Never include:
+Everything in this repository and its PRs is public. Exclude the following.
 
 - hostnames, domains, IP addresses or ports of private services;
 - user names, e-mail addresses, account, team or organisation ids, except the public repository names above;
@@ -23,24 +22,45 @@ review comments and screenshots are all public. Never include:
 - screenshots with real data. Use seeded demo data only.
 
 Use neutral placeholders such as `example.com`, `user@example.com`, `agent-a`, `model-a`.
-Check your diff and your PR text for these items before you open a pull request.
+Check the diff and PR text before opening a PR.
 
 ### Keep the fork mergeable
 
-- Prefer small, additive changes that follow the conventions in this file, so upstream
-  releases can be merged into `custom` with few conflicts.
-- Do not reformat or reorganise upstream code you do not need to touch.
+- Prefer small, additive changes to reduce upstream merge conflicts.
+- Leave unrelated upstream code and formatting intact.
 - Write commit messages, PR text and code comments in English.
 
 Before you change files in an app or package, read its `AGENTS.md`: `apps/api`, `apps/web`,
 `apps/worker`, `apps/bot`, `packages/auth`, `packages/db`. It overrides this file.
 
+### Taking over an upstream release
+
+- Use one task per published upstream release tag. Skip prereleases and merges from upstream `main`.
+- Branch from `custom`, merge the release tag into that branch, and open one PR against `custom`.
+  Use a merge commit to land the PR so Git retains upstream history for the next release.
+  Never rebase the release branch or force-push `custom`.
+- Keep upstream's version in conflicts unless it drops a fork change. List each conflict and its
+  resolution in the PR.
+- Before merging, complete these checks and record the results in the PR.
+  - Run `bun run typecheck`, `bun run lint`, `bun run format:check`, and `bun run test`.
+  - Run migrations on an empty database and a copy of the previous fork version's schema.
+    Verify the fork's chat selection column, function, and trigger. Check for duplicate migration
+    numbers.
+  - Verify chat model and effort selection and the fork's build workflow.
+  - Build the API and web images and the runner package locally from the PR commit without pushing.
+    The [build workflow](docs/dev/custom-build.md) only accepts `custom`.
+  - List new or changed upstream workflows with their triggers and permissions in the PR.
+- Record any check that could not run and why. Merge only after all required checks run and pass.
+- Build images from the merge commit with the build workflow. Get maintainer approval for a separate
+  deployment change with only new image digest pins. Back up the database just before deployment.
+- Restore the previous image digests to roll back. Also restore the backup if a migration is
+  incompatible with the previous version.
+
 ## Rules
 
 - **KISS and YAGNI, no exceptions.** Write the simplest thing that works. Add an abstraction
   only when several concrete implementations need it.
-- Study the existing code first and follow its patterns. Reuse shared modules, components and
-  utilities. Extend them instead of adding a parallel solution.
+- Read the code and follow its patterns. Reuse and extend shared modules, components and utilities.
 - **Bun only.** `bun install`, `bun run`. Never npm, yarn, or pnpm. Run tasks from the repo root.
 - All code, comments and strings are in English.
 - Cross-package imports use the workspace protocol: `"@repo/db": "workspace:*"`. Packages export
@@ -72,17 +92,15 @@ Then propose a commit message in chat. Never run `git commit` or `git push` unle
 
 ## Commands (from root)
 
-| Command                   | Purpose                                                   |
-| ------------------------- | --------------------------------------------------------- |
-| `bun run dev`             | api, web, worker and bot in watch mode                    |
-| `bun run typecheck`       | tsc in every workspace member, then at the root           |
-| `bun run lint`            | ESLint across the workspace                               |
-| `bun run format:check`    | Prettier check (CI runs the same)                         |
-| `bun run test`            | `scripts/` tests, then every member's suite               |
-| `bun run db:generate`     | generate SQL migrations from the Drizzle schema           |
-| `bun run db:migrate`      | apply migrations                                          |
-| `bun run db:migrate:test` | apply migrations to the test DB (`.env.test`)             |
-| `bun run auth:generate`   | regenerate better-auth tables                             |
+- `bun run dev` — api, web, worker and bot in watch mode
+- `bun run typecheck` — tsc in every workspace member, then at the root
+- `bun run lint` — ESLint across the workspace
+- `bun run format:check` — Prettier check (CI runs the same)
+- `bun run test` — `scripts/` tests, then every member's suite
+- `bun run db:generate` — generate SQL migrations from the Drizzle schema
+- `bun run db:migrate` — apply migrations
+- `bun run db:migrate:test` — apply migrations to the test DB (`.env.test`)
+- `bun run auth:generate` — regenerate better-auth tables
 
 - One test file: `cd apps/api && bun test --env-file=../../.env.test <path>`. worker, bot and
   `packages/db` need the same flag. Packages without a database need no flag.
@@ -111,8 +129,8 @@ Then propose a commit message in chat. Never run `git commit` or `git push` unle
 
 ## Commits
 
-`type(scope): summary`. PRs are squash-merged, so the PR title becomes the commit subject, and
-release-please reads it to pick the next version.
+Use `type(scope): summary` for PR titles. Squash-merge PRs outside upstream release takeovers.
+Release-please uses the squash commit subject to pick the version.
 
 - `feat`: a capability that did not exist, one that earns a "Highlights" entry.
 - `improvement`: a visible change to something that exists. Not a bug fix.
@@ -135,23 +153,20 @@ the change gives the user. Version bumps and release config traps: `docs/dev/rel
 
 Read the doc for what your task touches:
 
-| Task touches                                  | Doc                                                                  |
-| --------------------------------------------- | -------------------------------------------------------------------- |
-| local setup, running tests, the Docker gate   | `docs/development.md`                                                |
-| who may do what: roles, workspaces, invites   | `docs/dev/access-model.md`                                           |
-| AI agents, runs, traces, the run list         | `docs/dev/agents.md`                                                 |
-| SCIM                                          | `docs/dev/scim.md`                                                   |
-| sign-in methods, sessions, API keys, MCP OAuth | `docs/dev/auth.md`                                                  |
-| live updates: scopes, counters, refetch       | `docs/dev/revision-engine.md`                                        |
-| interface languages                           | `docs/dev/i18n.md`                                                   |
-| imports                                       | `docs/dev/import-worker.md`, `docs/dev/{linear,trello,plane}-import.md` |
-| migrations in deploys, backups                | `docs/dev/deploy-stack.md`                                           |
-| commit types, versions, release config        | `docs/dev/releasing.md`                                              |
-| self-hosting, Coolify, Railway, Helm          | `docs/self-hosting.md`, `docs/coolify.md`, `docs/railway.md`, `docs/helm.md` |
-| the runner, external agents, MCP results      | `docs/runner.md`, `docs/agent-endpoint.md`, `docs/mcp-results.md`    |
+- local setup, running tests, the Docker gate — `docs/development.md`
+- who may do what: roles, workspaces, invites — `docs/dev/access-model.md`
+- AI agents, runs, traces, the run list — `docs/dev/agents.md`
+- SCIM — `docs/dev/scim.md`
+- sign-in methods, sessions, API keys, MCP OAuth — `docs/dev/auth.md`
+- live updates: scopes, counters, refetch — `docs/dev/revision-engine.md`
+- interface languages — `docs/dev/i18n.md`
+- imports — `docs/dev/import-worker.md`, `docs/dev/{linear,trello,plane}-import.md`
+- migrations in deploys, backups — `docs/dev/deploy-stack.md`
+- commit types, versions, release config — `docs/dev/releasing.md`
+- self-hosting, Coolify, Railway, Helm — `docs/self-hosting.md`, `docs/coolify.md`, `docs/railway.md`, `docs/helm.md`
+- the runner, external agents, MCP results — `docs/runner.md`, `docs/agent-endpoint.md`, `docs/mcp-results.md`
 
 ## Changing an AGENTS.md
 
-Read `docs/dev/agents-md.md` first. A line belongs here only if an agent would otherwise break a
-rule it cannot see in the code. Do not add a line to record a fix or a feature. CI checks the
-size limit and the references.
+Read `docs/dev/agents-md.md` first. Keep only rules agents would miss from the code. Leave out fixes
+and features. CI checks file size and references.
