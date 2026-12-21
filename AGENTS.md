@@ -30,6 +30,7 @@ Check your diff and your PR text for these items before you open a pull request.
 - Prefer small, additive changes that follow the conventions in this file, so upstream
   releases can be merged into `custom` with few conflicts.
 - Do not reformat or reorganise upstream code you do not need to touch.
+- Upstream releases land with a merge commit: `docs/dev/upstream-releases.md`.
 - Write commit messages, PR text and code comments in English.
 
 Before you change files in an app or package, read its `AGENTS.md`: `apps/api`, `apps/web`,
