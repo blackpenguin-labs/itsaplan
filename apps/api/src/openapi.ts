@@ -1,4 +1,6 @@
 import type { ElysiaSwaggerConfig } from '@elysiajs/swagger';
+import type { Elysia } from 'elysia';
+import { STATUS_CODES } from 'node:http';
 
 type OpenApiDocument = NonNullable<ElysiaSwaggerConfig['documentation']>;
 type Paths = NonNullable<OpenApiDocument['paths']>;
@@ -40,7 +42,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isOpenApiDocument(value: unknown): value is OpenApiDocument & { paths: Paths } {
+export function isOpenApiDocument(value: unknown): value is OpenApiDocument & { paths: Paths } {
   return isRecord(value) && isRecord(value.paths);
 }
 
@@ -89,12 +91,20 @@ function normalizeOperationContent(operation: Operation, path: string, method: s
   const responseMediaType = path.startsWith('/scim/v2/')
     ? 'application/scim+json'
     : 'application/json';
-  for (const response of Object.values(operation.responses ?? {})) {
-    if (!response || !('content' in response) || !response.content) continue;
+  for (const [status, response] of Object.entries(operation.responses ?? {})) {
+    if (!response || '$ref' in response) continue;
+    response.description ??= STATUS_CODES[status] ?? 'Response';
+    if (!response.content) continue;
     response.content = normalizeContent(
-      response.content as Record<string, unknown>,
+      response.content,
       responseMediaType,
     ) as typeof response.content;
+
+    // Swagger duplicates these schema keywords outside content.*.schema.
+    const responseFields = response as unknown as Record<string, unknown>;
+    delete responseFields.items;
+    delete responseFields.anyOf;
+    delete responseFields.nullable;
   }
 }
 
@@ -124,7 +134,9 @@ function ensureDescription(operation: Operation): void {
     'The request and response schemas below are generated from the validation used by the API.';
 }
 
-export function normalizeOpenApiDocument(document: OpenApiDocument & { paths: Paths }) {
+function normalizeOpenApiDocument(document: OpenApiDocument & { paths: Paths }) {
+  // The generated schemas use JSON Schema keywords such as const and type: null.
+  document.openapi = '3.1.0';
   for (const [path, pathItem] of Object.entries(document.paths)) {
     if (!pathItem) continue;
     for (const method of METHODS) {
@@ -138,7 +150,12 @@ export function normalizeOpenApiDocument(document: OpenApiDocument & { paths: Pa
   return document;
 }
 
-export function normalizeOpenApiResponse(request: Request, response: unknown): unknown {
-  if (new URL(request.url).pathname !== '/docs/json' || !isOpenApiDocument(response)) return;
-  return normalizeOpenApiDocument(response);
+export function captureOpenApiDocument(routes: Elysia['routes']) {
+  const route = routes.find(({ method, path }) => method === 'GET' && path === '/docs/json');
+  if (typeof route?.handler !== 'function') throw new Error('Swagger JSON handler is missing');
+
+  const document: unknown = Reflect.apply(route.handler, undefined, []);
+  if (!isOpenApiDocument(document)) throw new Error('Swagger did not generate an OpenAPI document');
+
+  return normalizeOpenApiDocument(structuredClone(document));
 }

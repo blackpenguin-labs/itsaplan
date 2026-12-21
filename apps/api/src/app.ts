@@ -27,7 +27,7 @@ import { apiDocsVisible, getEmbedSites } from './modules/settings/service';
 import { syncOidcGroupsAfterCallback } from './modules/scim/oidc-sync';
 import { createGettingStarted } from './modules/getting-started/service';
 import { joinNewAccount } from './modules/join-requests/auto-join';
-import { normalizeOpenApiResponse } from './openapi';
+import { captureOpenApiDocument, isOpenApiDocument } from './openapi';
 import { requestTracking } from './shared/request-tracker';
 import { requestUser } from './shared/auth-context';
 import pkg from '../../../package.json';
@@ -121,9 +121,11 @@ export const app = new Elysia()
       return { error: 'Cross-site request refused', code: 'CSRF_ORIGIN_REJECTED' };
     }
   })
-  .onAfterHandle({ as: 'global' }, ({ request, response }) =>
-    normalizeOpenApiResponse(request, response),
-  )
+  .onAfterHandle({ as: 'global' }, ({ request, response }) => {
+    if (new URL(request.url).pathname === '/docs/json' && isOpenApiDocument(response)) {
+      return openApiDocument;
+    }
+  })
   // OpenAPI docs: the UI at /docs and the spec at /docs/json, generated from the `t`
   // schemas on every route. Mounted on the main app, outside the planner's session
   // guard. The access hook is on the routes, so it runs for every path form the router
@@ -434,6 +436,9 @@ export const app = new Elysia()
 // type) stays the REST surface; the MCP endpoint is JSON-RPC, not called via Eden.
 // Its tools are generated from the routes tagged with mcpTool().
 mountMcp(app);
+
+// Elysia's lazy validator compilation mutates schemas shared with Swagger.
+export const openApiDocument = captureOpenApiDocument(app.routes);
 
 // Hands the assembled app to the internal agent runtime, which builds an agent's
 // tools from the same mcpTool() routes and dispatches them in process. It cannot

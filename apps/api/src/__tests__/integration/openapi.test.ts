@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import pkg from '../../../../../package.json';
-import { app } from '../helpers/app';
+import { serializeOpenApi } from '../../../scripts/export-openapi';
+import { app, authedApi } from '../helpers/app';
 import { signUpTestUser } from '../helpers/auth';
 import { resetDb } from '../helpers/db';
 
@@ -35,6 +36,28 @@ async function document(): Promise<Document> {
 }
 
 describe('OpenAPI document', () => {
+  it('matches the checked-in OpenAPI document', async () => {
+    // Compiling this route's validator can change the schemas Swagger reads.
+    expect((await authedApi(cookie).account.preferences.patch({ theme: 'dark' })).status).toBe(200);
+    const doc = await document();
+    const origin = 'http://localhost:3000';
+    const apiUrl = (process.env.API_URL ?? origin).replace(/\/+$/, '');
+    const appUrl = (process.env.APP_URL?.split(',')[0]?.trim() || 'http://localhost:3001').replace(
+      /\/+$/,
+      '',
+    );
+    for (const server of doc.servers ?? []) {
+      if (server.url === apiUrl) server.url = origin;
+    }
+    doc.info.description = doc.info.description
+      ?.replaceAll(`${apiUrl}/`, `${origin}/`)
+      .replaceAll(`${appUrl}/`, `${origin}/`);
+
+    const file = Bun.file(new URL('../../../openapi.json', import.meta.url));
+    const matches = (await file.exists()) && (await file.text()) === serializeOpenApi(doc);
+    expect(matches, 'Run bun --filter=api run openapi:export from the repository root').toBe(true);
+  });
+
   it('uses the configured public origin and current product version', async () => {
     const doc = await document();
 

@@ -25,6 +25,8 @@ journal. An empty value disables the build journal.
 
 ## Check the PR commit
 
+- From the repository root, regenerate `apps/api/openapi.json` with
+  `bun --filter=api run openapi:export`.
 - Run `bun run typecheck`, `bun run lint`, `bun run format:check`, and `bun run test`.
 - Verify chat model and effort selection and the fork's build workflow.
   The [custom build workflow](custom-build.md) only accepts `custom`.
