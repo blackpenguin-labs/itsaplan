@@ -236,8 +236,8 @@ project's own work. The initiator is never an agent.
   a member field or an API task.
 - **A schedule starts the run:** no initiator, also when a person runs the schedule by hand.
 - **Another agent starts the run:** the initiator of the run or the chat that agent is in. An agent
-  starts a run by a delegation, a member field or an API task. So a chain of agents works for the
-  person who started the first run.
+  starts a run by a delegation, a member field, an API task or an allowed mention. So a chain of
+  agents works for the person who started the first run.
 
 ### When an agent starts a run
 
@@ -258,8 +258,10 @@ running. See [Coding agent setup](../runner.md).
 
 ### Actions that do not start an agent
 
-- A comment of an agent does not start another agent, also with a mention or a reply. This stops
-  agents from starting each other in a loop.
+- Agent comments do not start runs unless the target is another owner-scoped external agent
+  with the same owner and the author is listed in `AGENT_OWNER_TRIGGER_USER_IDS`. The setting
+  also permits delegations to owner-scoped agents under the same conditions. See
+  [self-hosting](../self-hosting.md).
 - A comment synced from a repository does not start an agent, also with a mention.
 - An agent that delegates an issue to itself, or sets itself in a member field, does not start
   itself.

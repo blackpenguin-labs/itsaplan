@@ -200,6 +200,7 @@ god mode, under **License**.
 | `api.env.CLIENT_IP_HEADER`            | Header the client IP for the rate limit is read from      | (unset, `X-Forwarded-For`)       |
 | `api.env.TRUSTED_PROXIES`             | Proxies skipped in an `X-Forwarded-For` chain (CSV)       | (unset)                          |
 | `api.env.GIT_WEBHOOK_BASE_URL`        | Public origin for incoming Git webhooks                   | (unset, uses `API_URL`)          |
+| `api.env.AGENT_OWNER_TRIGGER_USER_IDS` | Agent user IDs allowed to start owner-scoped agents of the same owner (CSV) | (unset) |
 | `api.env.SSRF_ALLOWED_HOSTS`          | Hosts trusted though they resolve privately (CSV)         | (unset)                          |
 | `api.env.WEB_PUSH_VAPID_PUBLIC_KEY`   | Web Push VAPID public key (api and worker)                | (unset, push off)                |
 | `api.env.WEB_PUSH_SUBJECT`            | Web Push contact, `mailto:` or `https:` (api and worker)  | (unset, push off)                |

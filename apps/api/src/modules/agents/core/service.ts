@@ -75,10 +75,6 @@ import { runRefusal } from './run-refusal';
 
 export type AgentKind = 'external' | 'internal';
 
-// Which runs an external agent's runner is served. 'project', the default: any
-// member's runs, so an agent added to a project works for the whole team. 'owner':
-// only runs triggered by the member who created it, for a runner whose machine and
-// credentials should serve nobody else.
 export type RunnerScope = 'owner' | 'team';
 
 // The reasoning effort levels the provider SDKs share (see runtime/index.ts).
@@ -729,11 +725,8 @@ export async function getAgentInProjects(
   return rows[0] ? mapAgent(rows[0]) : null;
 }
 
-// An agent may run for whoever triggered it: always an internal agent, which runs on
-// our side, and an external one only when its runner is team-scoped or the trigger
-// came from the agent's owner, whose machine that runner is. An 'owner'-scoped agent
-// without an owner names nobody to restrict it to — the account was deleted — so it
-// takes any member's runs rather than silently stopping.
+// The default runner scope check. An owner-scoped runner whose owner was deleted
+// accepts runs from project members.
 export function isTriggerableBy(
   agent: { kind: string; runnerScope: string; ownerUserId: string | null },
   actorUserId: string | null,
@@ -755,6 +748,30 @@ const triggerScopeColumns = {
   runnerScope: aiAgent.runnerScope,
   ownerUserId: aiAgent.ownerUserId,
 };
+
+async function allowedTriggerOwner(actorUserId: string | null): Promise<string | null> {
+  const allowedUserIds = process.env.AGENT_OWNER_TRIGGER_USER_IDS?.split(',').map((id) =>
+    id.trim(),
+  );
+  if (!actorUserId || !allowedUserIds?.includes(actorUserId)) return null;
+  const [actor] = await db
+    .select({ ownerUserId: aiAgent.ownerUserId })
+    .from(aiAgent)
+    .where(eq(aiAgent.userId, actorUserId));
+  return actor?.ownerUserId ?? null;
+}
+
+function isAllowedOwnerTrigger(
+  agent: { kind: string; runnerScope: string; ownerUserId: string | null },
+  actorOwnerUserId: string | null,
+): boolean {
+  return (
+    actorOwnerUserId !== null &&
+    agent.kind === 'external' &&
+    agent.runnerScope === 'owner' &&
+    agent.ownerUserId === actorOwnerUserId
+  );
+}
 
 // Whether the member may send the agent a task, for the paths that queue a run
 // outside the mention and delegation triggers (a schedule). An agent that no longer
@@ -804,16 +821,18 @@ export async function queueApiRun(
   });
 }
 
-// Agents working in the project whose bot user is among the given ids and that react
-// to mentions. Turns the user ids parsed from a comment's mentions into the agents that
-// should run for the comment's author. An agent of the team that is not a member of
-// this project is left out: a mention must not pull a key into a project the team
-// never opened it to.
+export interface MentionTriggerAgent {
+  id: number;
+  userId: string;
+  allowedAgentMention: boolean;
+}
+
+// A mention cannot start agents in projects their team has not opened to them.
 export async function listMentionTriggerAgents(
   projectId: number,
   userIds: string[],
   actorUserId: string | null,
-): Promise<{ id: number; userId: string }[]> {
+): Promise<MentionTriggerAgent[]> {
   if (userIds.length === 0) return [];
   const rows = await db
     .select({ id: aiAgent.id, userId: aiAgent.userId, ...triggerScopeColumns })
@@ -825,9 +844,17 @@ export async function listMentionTriggerAgents(
         inArray(aiAgent.userId, userIds),
       ),
     );
-  return rows
-    .filter((row) => isTriggerableBy(row, actorUserId))
-    .map((row) => ({ id: row.id, userId: row.userId }));
+  if (rows.length === 0) return [];
+  const actorOwnerUserId = await allowedTriggerOwner(actorUserId);
+  const agents: MentionTriggerAgent[] = [];
+  for (const row of rows) {
+    const allowedAgentMention =
+      row.userId !== actorUserId && isAllowedOwnerTrigger(row, actorOwnerUserId);
+    if (allowedAgentMention || isTriggerableBy(row, actorUserId)) {
+      agents.push({ id: row.id, userId: row.userId, allowedAgentMention });
+    }
+  }
+  return agents;
 }
 
 // The agent working in the project whose bot user is userId and that reacts to being
@@ -848,7 +875,13 @@ export async function getAssignTriggerAgent(
     .where(and(eq(aiAgent.userId, userId), eq(aiAgent.triggerOnAssign, true), inProject(projectId)))
     .limit(1);
   const row = rows[0];
-  if (!row || !isTriggerableBy(row, actorUserId)) return null;
+  if (!row) return null;
+  if (
+    !isTriggerableBy(row, actorUserId) &&
+    !isAllowedOwnerTrigger(row, await allowedTriggerOwner(actorUserId))
+  ) {
+    return null;
+  }
   return { id: row.id, delegationDelaySec: row.delegationDelaySec };
 }
 
