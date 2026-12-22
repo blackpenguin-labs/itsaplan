@@ -6,15 +6,16 @@ import { ChatSelection } from '@/components/common/agent-chat/ChatSelection';
 import { useChatSelection } from '@/components/common/agent-chat/useChatSelection';
 import { useAgentChat } from '@/hooks/useAgentChat';
 import type { AiAgent } from '@/lib/api/endpoints/agents';
+import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 
-export function TeamAiAgentTestChat({ agent, projectKey }: { agent: AiAgent; projectKey: string }) {
-  const chat = useAgentChat(
-    projectKey,
-    agent.id,
-    agent.kind === 'external',
-    agent.chatSelection?.default,
-  );
+export function TeamAiAgentTestChat({ agent, empty }: { agent: AiAgent; empty: ReactNode }) {
+  const t = useTranslations('teams.agents');
+  const projectKey = agent.projects[0]?.ref;
+  const chat = useAgentChat(projectKey, agent.id, agent.kind === 'external');
   const choice = useChatSelection(agent);
+  if (!projectKey && chat.messages.length === 0 && chat.pending.length === 0) return empty;
+
   return (
     <AgentChatPanel
       agent={agent}
@@ -23,7 +24,9 @@ export function TeamAiAgentTestChat({ agent, projectKey }: { agent: AiAgent; pro
       status={chat.status}
       activeTool={chat.activeTool}
       pending={chat.pending}
+      composerDisabledReason={projectKey ? undefined : t('chatNeedsProject')}
       composerStart={
+        projectKey &&
         choice.options && (
           <>
             <span

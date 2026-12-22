@@ -19,7 +19,7 @@ import {
   SELECTION_PROTOCOL,
   CATALOG_LIMIT,
 } from '@repo/agent-tools/chat-selection';
-import { requested, refreshCatalog } from './selection';
+import { advertise, requested } from './selection';
 import { homeChatGuard } from '../home-chat';
 import {
   ChatAckResponse,
@@ -27,8 +27,8 @@ import {
   ClaimChatResponse,
   SendChatResponse,
   projectAgentParams,
+  chatCatalogBody,
   chatEventsBody,
-  claimChatBody,
   chatEventsQuery,
   chatMessageParams,
   chatResultBody,
@@ -308,7 +308,7 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
     },
     {
       runnerAgent: true,
-      body: claimChatBody,
+      body: chatCatalogBody,
       response: { 200: ClaimChatResponse, ...commonErrors, ...errors(409) },
       detail: {
         summary: 'Claim the next chat message',
@@ -348,23 +348,26 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
 
   .post(
     '/agent-chats/:messageId/heartbeat',
-    async ({ agent, params, request }) => {
+    async ({ agent, params, request, body }) => {
+      if (Number(request.headers.get('content-length')) > CATALOG_LIMIT)
+        throw new HttpError(400, 'Chat catalog too large');
       const ack = await heartbeatMessage(agent.id, params.messageId);
       if (!ack) throw new HttpError(404, 'Message not found');
-      if (!ack.canceled && request.headers.get('x-chat-selection') === SELECTION_PROTOCOL)
-        await refreshCatalog(agent);
+      if (!ack.canceled && body != null)
+        await advertise(agent, request.headers.get('x-chat-selection'), body);
       return ack;
     },
     {
       runnerAgent: true,
       params: runnerMessageParams,
+      body: chatCatalogBody,
       response: { 200: ChatAckResponse, ...commonErrors },
       detail: {
         summary: 'Extend an answer lease',
         description:
           'Keep a claimed answer leased while the runner is still working on it. Answers ' +
           '`canceled` when the member stopped the answer, which is how a runner writing ' +
-          'nothing learns of it.',
+          'nothing learns of it. A runner may include its current chat catalog.',
       },
     },
   )

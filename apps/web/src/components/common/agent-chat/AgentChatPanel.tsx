@@ -55,6 +55,7 @@ export function AgentChatPanel({
   isLoadingEarlier,
   onLoadEarlier,
   projectKey,
+  composerDisabledReason,
 }: {
   agent: ChatAgent;
   messages: ChatMessage[];
@@ -79,6 +80,7 @@ export function AgentChatPanel({
   // Given, the composer offers attaching a file for the agent to work with (to
   // import issues from, or to read).
   projectKey?: string;
+  composerDisabledReason?: string;
 }) {
   const t = useTranslations('common.agentChat');
   const matchesHotkey = useHotkeyMatch();
@@ -93,11 +95,11 @@ export function AgentChatPanel({
   // agent with an endpoint is sent the message, so nothing has to be online.
   const runnerOffline = agent.kind === 'external' && !agent.invocationUrl && !isRunnerOnline(agent);
   // Mirrors the api refusing new messages to an agent out of chat; old threads stay readable.
-  const chatDisabled = !agent.chatEnabled;
+  const chatDisabled = !agent.chatEnabled || !!composerDisabledReason;
   const canSend = input.trim().length > 0 && !runnerOffline && !chatDisabled;
   const running = status !== 'ready';
   let placeholder = t('messagePlaceholder', { agent: agent.name });
-  if (chatDisabled) placeholder = t('chatDisabled');
+  if (chatDisabled) placeholder = composerDisabledReason ? '' : t('chatDisabled');
   else if (runnerOffline) placeholder = t('runnerOffline');
 
   function submit() {
@@ -182,7 +184,9 @@ export function AgentChatPanel({
         <div className="chat-composer px-3 pt-2 pb-3">
           {chatDisabled ? (
             <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-xs text-muted-foreground">{t('chatDisabledHint')}</span>
+              <span className="text-xs text-muted-foreground">
+                {composerDisabledReason ?? t('chatDisabledHint')}
+              </span>
             </div>
           ) : (
             runnerOffline && (

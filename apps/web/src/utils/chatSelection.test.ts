@@ -79,24 +79,23 @@ describe('chat selection receipt', () => {
 
   it('returns what the runner applied when it matches the request', () => {
     assert.deepEqual(confirmed(ack, exact, 5), { model: 'gpt-6.2-sol', effort: 'high' });
-    assert.deepEqual(
-      confirmed({ ...ack, mode: 'reset', effort: null }, reset, 5, agent().chatSelection!.default),
-      {
-        model: 'gpt-6.2-sol',
-        effort: null,
-      },
-    );
+    assert.deepEqual(confirmed({ ...ack, mode: 'reset', effort: null }, reset, 5), {
+      model: 'gpt-6.2-sol',
+      effort: null,
+    });
   });
 
-  it('refuses a receipt for another message, model or effort', () => {
-    assert.equal(
-      confirmed({ ...ack, mode: 'reset' }, reset, 5, agent().chatSelection!.default),
-      null,
-    );
-    const defaults = { model: 'provider/model:{effort}', effort: 'max' };
+  it('accepts a reset receipt after the advertised default changes', () => {
     const applied = { model: 'provider/model:max', effort: 'max' };
-    assert.deepEqual(confirmed({ ...ack, ...applied, mode: 'reset' }, reset, 5, defaults), applied);
-    assert.deepEqual(confirmed({ ...ack, ...applied }, { ...exact, ...defaults }, 5), applied);
+    assert.deepEqual(confirmed({ ...ack, ...applied, mode: 'reset' }, reset, 5), applied);
+    assert.equal(confirmed({ ...ack, mode: 'reset', effort: 5 }, reset, 5), null);
+    assert.equal(confirmed({ ...ack, mode: 'reset', agent: 'agent-a' }, reset, 5), null);
+  });
+
+  it('refuses an exact receipt for another message, model or effort', () => {
+    const choice = { ...exact, model: 'provider/model:{effort}', effort: 'max' };
+    const applied = { model: 'provider/model:max', effort: 'max' };
+    assert.deepEqual(confirmed({ ...ack, ...applied }, choice, 5), applied);
     assert.equal(confirmed(ack, exact, 6), null);
     assert.equal(confirmed({ ...ack, model: 'gpt-6.3-astra' }, exact, 5), null);
     assert.equal(confirmed({ ...ack, effort: 'low' }, exact, 5), null);

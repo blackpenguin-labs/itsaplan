@@ -67,7 +67,7 @@ export function AiChatThread({
     removePending,
     loadThread,
     prependHistory,
-  } = useAgentChat(projectKey, agent.id, agent.kind === 'external', agent.chatSelection?.default);
+  } = useAgentChat(projectKey, agent.id, agent.kind === 'external');
   const choice = useChatSelection(agent);
   const messagesQuery = useAgentThreadMessagesQuery(projectKey, agent.id, threadId);
   const qc = useQueryClient();

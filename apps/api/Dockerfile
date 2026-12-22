@@ -58,6 +58,10 @@ COPY --from=base /usr/local/bin/bun /usr/local/bin/
 COPY --from=install /app ./
 COPY . .
 
+FROM release AS test
+RUN apk add --no-cache python3
+
+FROM release AS production
 EXPOSE 3000
 # Apply migrations before starting the server.
 CMD ["sh", "-c", "bun run packages/db/src/migrate.ts && bun run apps/api/src/index.ts"]

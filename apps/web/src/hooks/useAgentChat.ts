@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { streamAiAgentChat, streamAiAgentRun } from '@/lib/api/endpoints/agentChat';
 import { ApiError } from '@/lib/api/core/client';
 import type { AiChatMessage, AiChatPart, AiChatToolPart } from '@/lib/api/endpoints/agentChat';
-import type { Applied, Selection } from '@/utils/chatSelection';
+import type { Selection } from '@/utils/chatSelection';
 import { uuid } from '@/utils/uuid';
 import { useTranslations } from 'next-intl';
 
@@ -64,10 +64,10 @@ export type PendingMessage = { id: string; text: string; selection?: Selection }
 // dropping it is the stop; an external one is answered on the operator's machine and is
 // stopped through the API, which its runner reads on its next report.
 export function useAgentChat(
-  projectKey: string | null,
+  // Null selects home chat. Undefined pauses sending until a project is available.
+  projectKey: string | null | undefined,
   agentId: number,
   external: boolean,
-  defaults?: Applied,
 ) {
   const t = useTranslations('common.agentChat');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -90,7 +90,7 @@ export function useAgentChat(
 
   const runTurn = useCallback(
     async (text: string, selection?: Selection) => {
-      if (runningRef.current) return;
+      if (projectKey === undefined || runningRef.current) return;
       runningRef.current = true;
       setRunning(true);
       const stopper = new AbortController();
@@ -119,7 +119,7 @@ export function useAgentChat(
         for await (const event of stream(
           projectKey,
           agentId,
-          { prompt: text, threadId: threadRef.current, selection, defaults },
+          { prompt: text, threadId: threadRef.current, selection },
           stopper.signal,
         )) {
           switch (event.type) {
@@ -226,13 +226,13 @@ export function useAgentChat(
         );
       }
     },
-    [projectKey, agentId, external, defaults, t],
+    [projectKey, agentId, external, t],
   );
 
   const send = useCallback(
     (prompt: string, selection?: Selection) => {
       const text = prompt.trim();
-      if (!text) return;
+      if (projectKey === undefined || !text) return;
       setQueuePaused(false);
       if (runningRef.current || pending.length > 0) {
         setPending((queue) => [...queue, { id: uuid(), text, selection }]);
@@ -240,7 +240,7 @@ export function useAgentChat(
       }
       void runTurn(text, selection);
     },
-    [pending, runTurn],
+    [pending, projectKey, runTurn],
   );
 
   const removePending = useCallback((id: string) => {
@@ -255,11 +255,12 @@ export function useAgentChat(
 
   // Sends the next waiting message once the reply before it has ended.
   useEffect(() => {
-    if (queuePaused || running || runningRef.current || pending.length === 0) return;
+    if (projectKey === undefined || queuePaused || running || runningRef.current || !pending.length)
+      return;
     const [next] = pending;
     setPending((queue) => queue.filter((message) => message.id !== next.id));
     void runTurn(next.text, next.selection);
-  }, [queuePaused, running, pending, runTurn]);
+  }, [projectKey, queuePaused, running, pending, runTurn]);
 
   // Restores a past conversation: shows its transcript and continues its thread.
   const loadThread = useCallback((id: string, history: AiChatMessage[]) => {

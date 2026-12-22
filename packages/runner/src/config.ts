@@ -12,7 +12,7 @@ import { PRESETS, PRESET_NAMES, isPresetName, type Preset, type PresetName } fro
 // that agent runs. Loading a config therefore yields one of these per agent.
 
 export interface RunnerConfig {
-  // What the runner's log lines say this agent is. Also identifies the agent to its wrapper.
+  // The label used in the runner's logs.
   name: string;
   url: string;
   apiKey: string;

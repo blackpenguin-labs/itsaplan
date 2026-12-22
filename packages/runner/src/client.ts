@@ -72,7 +72,7 @@ export class Client {
   constructor(private readonly config: RunnerConfig) {}
 
   chatCatalog() {
-    return this.catalog;
+    return this.catalog?.models.length ? this.catalog : undefined;
   }
 
   // Both claims and active chats check the deadline. Reserve the retry interval
@@ -83,10 +83,10 @@ export class Client {
     const catalog = await readCatalog(this.config, this.username);
     if (catalog) {
       this.catalogFailures = 0;
-      this.catalog = catalog.models.length ? catalog : undefined;
+      this.catalog = catalog;
       this.nextCatalogRead = Date.now() + 10 * 60_000;
-    } else if (++this.catalogFailures >= 3) {
-      this.catalog = undefined;
+    } else if (++this.catalogFailures >= 3 && this.catalog) {
+      this.catalog = { ...this.catalog, default: { model: null, effort: null }, models: [] };
     }
   }
 
@@ -172,7 +172,7 @@ export class Client {
       this.username = name;
     }
     await this.refreshCatalog();
-    const catalog = this.catalog;
+    const catalog = this.chatCatalog();
     const res = await this.post(
       '/agent-chats/claim',
       catalog,
@@ -212,14 +212,10 @@ export class Client {
   // nothing learns of the stop.
   async chatHeartbeat(messageId: number): Promise<boolean> {
     await this.refreshCatalog();
-    const headers = this.catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined;
+    const catalog = this.catalog;
+    const headers = catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined;
     return canceled(
-      await this.post(
-        `/agent-chats/${messageId}/heartbeat`,
-        undefined,
-        REQUEST_TIMEOUT_MS,
-        headers,
-      ),
+      await this.post(`/agent-chats/${messageId}/heartbeat`, catalog, REQUEST_TIMEOUT_MS, headers),
     );
   }
 

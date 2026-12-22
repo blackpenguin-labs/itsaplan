@@ -1,4 +1,4 @@
-// Run separately from the other database suites with bun test --env-file=.env.test tests/chat-selection.test.ts
+// Run separately from the other database suites with bun run test:chat-selection.
 import '../apps/api/src/__tests__/preload';
 import { expect, it } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -129,7 +129,6 @@ it('takes six wrapper catalogs through the authenticated poll, web picker and an
         const stream = streamAiAgentChat(null, agent.id, {
           prompt: 'Question',
           selection,
-          defaults: agent.chatSelection!.default,
         });
         expect((await stream.next()).value).toMatchObject({ type: 'thread' });
         const message = await client.claimChat();

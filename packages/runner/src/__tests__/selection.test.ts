@@ -258,6 +258,45 @@ describe('claiming chat turns with a selection wrapper', () => {
     expect(sent).toEqual(['selection-v2', null]);
   });
 
+  it('accepts a plain chat claim from a server without identity discovery', async () => {
+    const turn = message();
+    delete turn.selection;
+    const requests: (string | null)[] = [];
+    globalThis.fetch = (async (input, init) => {
+      expect(new URL(String(input)).pathname).toBe('/agent-chats/claim');
+      const headers = new Headers(init?.headers);
+      expect(headers.get('x-chat-selection')).toBeNull();
+      expect(init?.body).toBeUndefined();
+      requests.push(headers.get('x-chat-agent'));
+      return Response.json({ message: turn });
+    }) as typeof fetch;
+    const client = new Client(config(await wrapper('old-server', ack)));
+    expect(await client.claimChat()).toEqual(turn);
+    expect(client.chatCatalog()).toBeUndefined();
+    expect(requests).toEqual(['discover']);
+  });
+
+  it('sends a re-read catalog on a heartbeat while the chat slot is busy', async () => {
+    const path = await wrapper('busy', ack);
+    const source = await Bun.file(path).text();
+    const sent: { path: string; catalog: unknown }[] = [];
+    globalThis.fetch = (async (input, init) => {
+      if (new Headers(init?.headers).get('x-chat-agent') === 'discover')
+        return Response.json({ message: null }, { headers: { 'x-chat-agent': exact.agent } });
+      sent.push({ path: new URL(String(input)).pathname, catalog: JSON.parse(String(init?.body)) });
+      return Response.json({ message: null, canceled: false });
+    }) as typeof fetch;
+    const client = await pollingClient(config(path));
+    await writeFile(path, source.replaceAll('model-b', 'model-c'));
+    setSystemTime(new Date(Date.now() + 10 * 60_000));
+    expect(await client.chatHeartbeat(7)).toBe(false);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({
+      path: '/agent-chats/7/heartbeat',
+      catalog: { default: { model: 'model-c', effort: null } },
+    });
+  });
+
   it('uses the discovered username and keeps the log label', async () => {
     const cfg = { ...config(await wrapper('label', ack)), name: 'planner' };
     const sent = claims(null, { message: null }, 'agent-a-second');

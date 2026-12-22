@@ -109,7 +109,7 @@ export async function* streamAiAgentRun(
 export async function* streamAiAgentChat(
   projectKey: string | null,
   agentId: number,
-  input: { prompt: string; threadId?: string | null; selection?: Selection; defaults?: Applied },
+  input: { prompt: string; threadId?: string | null; selection?: Selection },
   signal?: AbortSignal,
 ): AsyncGenerator<
   | AgentRunEvent
@@ -151,7 +151,7 @@ export async function* streamAiAgentChat(
         after = frame.id ?? after;
         const event = JSON.parse(frame.data) as AgUiEvent;
         if (selection && event.type === 'CUSTOM' && event.name === 'selection-applied') {
-          const value = confirmed(event.value, selection, sent.messageId, input.defaults);
+          const value = confirmed(event.value, selection, sent.messageId);
           if (!value || applied) {
             yield { type: 'selection-error', key: 'selectionMismatch' };
             return;

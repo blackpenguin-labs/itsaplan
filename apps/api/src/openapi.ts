@@ -68,6 +68,9 @@ function normalizeContent(
 function normalizeOperationContent(operation: Operation, path: string, method: string): void {
   const requestBody = operation.requestBody;
   if (requestBody && 'content' in requestBody && requestBody.content) {
+    if (path === '/agent-chats/claim' || path === '/agent-chats/{messageId}/heartbeat') {
+      requestBody.required = false;
+    }
     if (path === '/webhooks/git/{webhookId}' || path === '/webhooks/github/{webhookId}') {
       requestBody.content = {
         'application/json': {

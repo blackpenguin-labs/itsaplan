@@ -262,6 +262,7 @@ priority over both. An `agents` entry has priority over all three, for the field
 | `agent`          | `ITSAPLAN_AGENT`            | —                  | The coding agent to run                                                |
 | `args`           |                             | `[]`               | Arguments added after the preset's                                     |
 | `command`        | `ITSAPLAN_COMMAND`          | —                  | Your own command, instead of `agent`                                   |
+| `selectionWrapper` |                           | —                  | Absolute path to a Python wrapper for model and effort selection in chat |
 | `cwd`            | `ITSAPLAN_CWD`              | where you start it | Working directory for the command                                      |
 | `env`            |                             | `{}`               | Extra variables for the command                                        |
 | `concurrency`    | `ITSAPLAN_CONCURRENCY`      | `1`                | Tasks at once, per agent. Queued runs and chat answers count apart     |
@@ -379,6 +380,30 @@ at its next heartbeat when the command writes nothing. A heartbeat goes out once
 
 The runner streams the answer to the chat while the command runs. It sends the tool calls
 with the answer.
+
+### Model and effort selection
+
+Set `selectionWrapper` in the config file, either at the top level or for an agent in
+`agents`. It requires `python3` on `PATH` and a polling agent configured with `command`.
+The runner passes the agent username from the server. `name` sets the runner's log label.
+The runner uses `command` for ordinary chat turns and queued work.
+
+- `python3 -I WRAPPER --chat-catalog AGENT` prints one UTF-8 JSON line to stdout. Return
+  `version: 2`, `agent`, `default: { model, effort }` and `models`, an array of
+  `{ id, label, efforts }` entries. Use `null` for an unset default model or effort. Use
+  an empty `models` array to remove the picker. Supported efforts are `low`, `medium`,
+  `high`, `xhigh` and `max`. The catalog must fit in 16 KiB, and the command has 10 seconds
+  to exit successfully. The runner refreshes the catalog while polling or answering.
+- `python3 -I WRAPPER --chat-selection-v2 AGENT` receives the prompt on stdin and the
+  requested selection in `ITSAPLAN_SELECTION` as JSON. It contains `version`, `agent`,
+  `message` and `mode`. For `exact`, apply its `model` and `effort`. For `reset`, apply
+  the catalog default. Use stdout for the answer in the configured `outputFormat` and
+  stderr for diagnostics.
+- Write one UTF-8 JSON receipt of at most 16 KiB to file descriptor 3 and close it. Include
+  `version: 2`, `agent`, `messageId` (the numeric `ITSAPLAN_MESSAGE_ID`), `mode`, and the
+  applied `model` and `effort`. Use `null` for unset values. If the chosen model ID contains
+  `{effort}`, report the resolved model with the effort substituted. A missing or mismatched
+  receipt fails the selected turn.
 
 ### Sessions
 

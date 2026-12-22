@@ -3353,7 +3353,7 @@
        "schema": {}
       }
      },
-     "required": true
+     "required": false
     },
     "responses": {
      "200": {
@@ -3989,7 +3989,7 @@
   },
   "/agent-chats/{messageId}/heartbeat": {
    "post": {
-    "description": "Keep a claimed answer leased while the runner is still working on it. Answers `canceled` when the member stopped the answer, which is how a runner writing nothing learns of it.",
+    "description": "Keep a claimed answer leased while the runner is still working on it. Answers `canceled` when the member stopped the answer, which is how a runner writing nothing learns of it. A runner may include its current chat catalog.",
     "operationId": "postAgent-chatsByMessageIdHeartbeat",
     "parameters": [
      {
@@ -4010,6 +4010,14 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     },
+     "required": false
+    },
     "responses": {
      "200": {
       "content": {

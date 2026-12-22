@@ -152,7 +152,7 @@ describe('chat selection', () => {
     expect(await db.select().from(agentChatMessage)).toHaveLength(0);
   });
 
-  it('uses the database expiration and refreshes it from an active chat heartbeat', async () => {
+  it('publishes the current catalog from an active chat heartbeat', async () => {
     const { apiKey, asOwner, agent } = await setup();
     await claim(apiKey, 'selection-v2');
     const home = async () => (await asOwner['ai-agents'].get()).data![0].chatSelection;
@@ -165,14 +165,30 @@ describe('chat selection', () => {
     expect(await home()).toBeNull();
     expect((await sendSelected(asOwner, agent.id, exact)).status).toBe(409);
     expect(await db.select().from(agentChatMessage)).toHaveLength(2);
-    const beat = await app.handle(
-      new Request(`http://localhost/agent-chats/${sent.data!.messageId}/heartbeat`, {
-        method: 'POST',
-        headers: { 'x-api-key': apiKey, 'x-chat-selection': 'selection-v2' },
-      }),
-    );
-    expect(beat.status).toBe(200);
-    expect((await sendSelected(asOwner, agent.id, exact)).status).toBe(200);
+    const heartbeat = (body?: unknown) =>
+      app.handle(
+        new Request(`http://localhost/agent-chats/${sent.data!.messageId}/heartbeat`, {
+          method: 'POST',
+          headers: {
+            'x-api-key': apiKey,
+            'x-chat-selection': 'selection-v2',
+            ...(body !== undefined && { 'content-type': 'application/json' }),
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await heartbeat()).status).toBe(200);
+    expect(await home()).toBeNull();
+    const changed = {
+      ...catalog,
+      models: [catalog.models[1]],
+      default: { model: 'model-b', effort: 'max' },
+    };
+    expect((await heartbeat(changed)).status).toBe(200);
+    expect(await home()).toEqual({ default: changed.default, models: changed.models });
+    expect((await sendSelected(asOwner, agent.id, exact)).status).toBe(400);
+    expect((await heartbeat({ ...changed, models: [] })).status).toBe(200);
+    expect(await home()).toBeNull();
   });
 
   it('fails a queued turn before execution if the runner no longer offers the choice', async () => {

@@ -15,6 +15,7 @@ import issueDe from '../../../../../messages/de/issue.json';
 import aiChat from '../../../../../messages/en/aiChat.json';
 import common from '../../../../../messages/en/common.json';
 import issue from '../../../../../messages/en/issue.json';
+import teams from '../../../../../messages/en/teams.json';
 
 const replacedGlobals = [
   'window',
@@ -660,8 +661,15 @@ describe('AiChatThread', () => {
       await import('@/features/teams/components/ai-agents/TeamAiAgentTestChat');
     await act(async () =>
       root.render(
-        <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ aiChat, common, issue }}>
-          <TeamAiAgentTestChat agent={external} projectKey="demo" />
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          messages={{ aiChat, common, issue, teams }}
+        >
+          <TeamAiAgentTestChat
+            agent={{ ...external, projects: [{ id: 1, key: 'DEMO', ref: 'demo', name: 'Demo' }] }}
+            empty={null}
+          />
         </NextIntlClientProvider>,
       ),
     );
@@ -675,6 +683,35 @@ describe('AiChatThread', () => {
     assert.deepEqual(posts, [{ prompt: 'Question', selection: { ...exactChoice, effort: 'low' } }]);
     await renderThread({ chatAgent: external, threadId: null });
     assert.equal(picker().textContent, 'GPT-6.3 Astra · Low');
+  });
+
+  it('keeps the test chat transcript when the last project is removed', async () => {
+    await renderWithPicker();
+    const { TeamAiAgentTestChat } =
+      await import('@/features/teams/components/ai-agents/TeamAiAgentTestChat');
+    async function renderTestChat(projects: AiAgent['projects']) {
+      await act(async () =>
+        root.render(
+          <NextIntlClientProvider
+            locale="en"
+            timeZone="UTC"
+            messages={{ aiChat, common, issue, teams }}
+          >
+            <TeamAiAgentTestChat agent={{ ...external, projects }} empty={null} />
+          </NextIntlClientProvider>,
+        ),
+      );
+    }
+    const projects = [{ id: 1, key: 'DEMO', ref: 'demo', name: 'Demo' }];
+    await renderTestChat(projects);
+    await press(await typePrompt('Question'), 'Enter');
+    await renderTestChat([]);
+    assert.match(document.body.textContent!, /Question/);
+    assert.ok(document.querySelector('textarea')?.disabled);
+    assert.ok(document.body.textContent?.includes(teams.agents.chatNeedsProject));
+    await renderTestChat(projects);
+    assert.match(document.body.textContent!, /Question/);
+    assert.equal(document.querySelector('textarea')?.disabled, false);
   });
 
   it('keeps a conversation it could not read', async () => {

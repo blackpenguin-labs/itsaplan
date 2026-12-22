@@ -77,12 +77,10 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-      # Empty install flags so the image keeps devDeps the test suite needs
-      # (@elysiajs/eden); production builds default to --production. The bot and
-      # worker suites run out of this image too, so their workspaces are installed
-      # as well — the production image keeps only api's closure.
+      target: test
+      # The chat selection test imports the web picker and runs a Python wrapper.
       args:
-        INSTALL_FILTER: '--filter api --filter bot --filter worker'
+        INSTALL_FILTER: '--filter api --filter bot --filter worker --filter web --filter @itsaplan/runner'
         INSTALL_FLAGS: ''
     depends_on:
       postgres-test:
@@ -107,7 +105,11 @@ services:
     # Migrate the throwaway DB, then run the database suites in sequence. The api's
     # test script runs it in parallel workers, as locally; env above satisfies the
     # resetDb() guard.
-    command: sh -c "bun run packages/db/src/migrate.ts && cd apps/api && bun run test && cd ../bot && bun test && cd ../worker && bun test && cd ../../packages/db && bun test"
+    command: >-
+      sh -c "bun run packages/db/src/migrate.ts &&
+      (cd apps/api && bun run test) && (cd apps/bot && bun test) &&
+      (cd apps/worker && bun test) && (cd packages/db && bun test) &&
+      bun --filter='@itsaplan/runner' run test && bun run test:chat-selection"
 
   # Webhook delivery worker, built from the same image as production, so the test
   # gate also verifies the worker image builds and boots. It idles here (no events
