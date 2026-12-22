@@ -6,8 +6,13 @@ import { HttpError } from '#shared/lib';
 import { hasPermission } from '#shared/permissions';
 import type { MentionedUsers } from '#shared/mentions';
 import { listAssigneeCandidates, listMemberContexts } from '#modules/members/service';
-import { isAgentUser, listMentionTriggerAgents } from '#modules/agents/core/service';
+import {
+  isAgentUser,
+  listMentionTriggerAgents,
+  type MentionTriggerAgent,
+} from '#modules/agents/core/service';
 import { enqueueAgentRun } from '#modules/agents/core/run-queue';
+import { runOrigin } from '#modules/agents/core/run-initiator';
 
 // Who a mention reaches, for every text that takes one. The fan-out of a comment or a
 // text and the "@" menu both read mentionReach, so the menu offers exactly the people
@@ -28,7 +33,7 @@ export type MentionTarget =
 
 export interface MentionReach {
   memberIds: string[];
-  agents: { id: number; userId: string }[];
+  agents: MentionTriggerAgent[];
 }
 
 // The page's space and who a private page is open to; null for a missing page.
@@ -157,8 +162,7 @@ export async function listMentionCandidates(
     }));
 }
 
-// Queues a run for each agent a comment reached. A comment an agent wrote starts no
-// run, which stops agents from setting each other, or themselves, off.
+// Agent comments start runs only through the configured owner-scoped exception.
 export async function queueMentionRuns(input: {
   projectId: number;
   actorUserId: string | null;
@@ -169,16 +173,20 @@ export async function queueMentionRuns(input: {
     | { documentId: number; sourceDocumentCommentId: string };
 }): Promise<void> {
   if (input.agents.length === 0) return;
-  if (input.actorUserId && (await isAgentUser(input.actorUserId))) return;
-  for (const agent of input.agents) {
+  const byAgent = input.actorUserId !== null && (await isAgentUser(input.actorUserId));
+  const agents = byAgent ? input.agents.filter((agent) => agent.allowedAgentMention) : input.agents;
+  if (agents.length === 0) return;
+  const origin = byAgent
+    ? await runOrigin(input.actorUserId)
+    : { requestedByUserId: input.actorUserId, startedByUserId: input.actorUserId };
+  for (const agent of agents) {
     await enqueueAgentRun({
       agentId: agent.id,
       projectId: input.projectId,
       issueId: null,
       sourceActivityId: null,
       ...input.source,
-      requestedByUserId: input.actorUserId,
-      startedByUserId: input.actorUserId,
+      ...origin,
       prompt: input.prompt,
       trigger: 'mention',
     });

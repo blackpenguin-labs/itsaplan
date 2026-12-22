@@ -37,6 +37,13 @@ of `latest` — an exact version (`1.12.0`), a minor line (`1.12`), or a major l
 The `migrate` service applies migrations before the api starts, and the first account you register
 becomes the instance admin.
 
+Set `AGENT_OWNER_TRIGGER_USER_IDS` in the API environment to allow selected agents to start
+owner-scoped external agents through issue delegation and mentions in comments. Both agents must
+have the same owner, and the target must have the corresponding trigger enabled. Use a
+comma-separated list of the triggering agents' `userId` values from the API agent response.
+An empty or unset list disables the exception. For Compose, set the value in `.env`. For Helm,
+set `api.env.AGENT_OWNER_TRIGGER_USER_IDS`.
+
 For the Pro edition, start the stack with `docker compose -f docker-compose.pro.yml up -d`.
 It takes the same `.env` and runs the Pro images. Without a valid license they run as the core
 does; the license key is entered in god mode, under **License**. The project name and the

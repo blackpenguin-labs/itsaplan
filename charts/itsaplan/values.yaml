@@ -49,6 +49,8 @@ api:
     # TRUSTED_PROXIES: ""
     # Public origin for incoming Git webhooks when API_URL is private; unset uses API_URL.
     # GIT_WEBHOOK_BASE_URL: ""
+    # Agent user IDs allowed to start owner-scoped agents of the same owner (CSV).
+    # AGENT_OWNER_TRIGGER_USER_IDS: ""
     # Hosts trusted though they resolve to a private address (CSV): webhooks, attachment
     # imports, identity providers and the services custom tools call.
     # SSRF_ALLOWED_HOSTS: ""
