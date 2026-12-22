@@ -11,6 +11,8 @@
   "save": "Save",
   "saving": "Saving…",
   "close": "Close",
+  "previous": "Previous",
+  "next": "Next",
   "name": "Name",
   "edit": "Edit",
   "language": "Language",
@@ -26,6 +28,10 @@
     "medium": "Medium",
     "low": "Low"
   },
+  "delegate": {
+    "tooltip": "Delegated to {name}",
+    "working": "{name} is working on it"
+  },
   "add": "Add",
   "showMore": "Show more",
   "archived": "Archived",
@@ -35,6 +41,7 @@
   "fullscreen": "Fullscreen",
   "exitFullscreen": "Exit fullscreen",
   "resizePropertiesPanel": "Resize the properties panel",
+  "resizeSidePanel": "Resize the side panel",
   "resizeIssuePanel": "Resize the issue panel",
   "resizeTitleColumn": "Resize the title column",
   "today": "Today",

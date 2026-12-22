@@ -11,6 +11,8 @@
   "save": "حفظ",
   "saving": "جارٍ الحفظ…",
   "close": "إغلاق",
+  "previous": "السابق",
+  "next": "التالي",
   "name": "الاسم",
   "edit": "تعديل",
   "language": "اللغة",
@@ -26,6 +28,10 @@
     "medium": "متوسطة",
     "low": "منخفضة"
   },
+  "delegate": {
+    "tooltip": "المفوَّض: {name}",
+    "working": "{name} يعمل عليها الآن"
+  },
   "add": "إضافة",
   "showMore": "عرض المزيد",
   "archived": "مؤرشف",
@@ -35,6 +41,7 @@
   "fullscreen": "ملء الشاشة",
   "exitFullscreen": "إنهاء ملء الشاشة",
   "resizePropertiesPanel": "تغيير عرض لوحة الخصائص",
+  "resizeSidePanel": "تغيير عرض اللوحة الجانبية",
   "resizeIssuePanel": "تغيير عرض لوحة المهمة",
   "resizeTitleColumn": "تغيير عرض عمود العنوان",
   "today": "اليوم",

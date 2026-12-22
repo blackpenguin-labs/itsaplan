@@ -28,7 +28,6 @@ import {
   type SubtaskDisposition,
   getIssue,
   listIssueAgentRuns,
-  getIssueAgentRunTrace,
   listIssueCycles,
   getIssueBySeq,
   searchIssues,
@@ -50,6 +49,7 @@ import {
   createIssue,
   setIssueFavorite,
 } from '@/lib/api/endpoints/issues';
+import { useInvalidateInbox } from '@/services/notifications.service';
 import { qk } from '@/services/queryKeys';
 
 // Deleting or archiving one issue. `subtasks` says what happens to the subtasks
@@ -268,15 +268,17 @@ export function useUpdateIssue(projectKey: string | null) {
     mutationFn: ({
       id,
       patch,
+      onlyIfDescription,
       action,
     }: {
       id: number;
       patch: IssuePatch;
+      onlyIfDescription?: string;
       action?: { id: number; extensions: ActionBlocks; inputs: ActionInputs };
       projectKey?: string;
     }) =>
       action === undefined
-        ? updateIssue(id, patch)
+        ? updateIssue(id, patch, onlyIfDescription)
         : applyIssueAction(id, action.id, {
             effect: patch,
             extensions: action.extensions,
@@ -337,10 +339,12 @@ interface IssueMove {
 
 // The issue and its subtasks leave one board and join another, so both are refetched.
 export function useMoveIssue(projectKey: string) {
+  const invalidateInbox = useInvalidateInbox();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, target, columnId }: IssueMove) => moveIssue(id, target.id, columnId),
     onSuccess: (_data, { id, target }) => {
+      invalidateInbox();
       void qc.invalidateQueries({ queryKey: qk.boardIssues(projectKey) });
       void qc.invalidateQueries({ queryKey: qk.boardIssues(target.ref) });
       void qc.invalidateQueries({ queryKey: qk.issue(id) });
@@ -629,12 +633,5 @@ export function useIssueAgentRunsQuery(issueId: number, enabled: boolean) {
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled,
-  });
-}
-
-export function useIssueAgentRunTraceQuery(issueId: number, runId: number, traceId?: string) {
-  return useQuery({
-    queryKey: qk.issueAgentRunTrace(issueId, runId, traceId),
-    queryFn: () => getIssueAgentRunTrace(issueId, runId, traceId),
   });
 }

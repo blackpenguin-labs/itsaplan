@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { db, agentChatCatalog, agentChatMessage } from '@repo/db';
+import { eq } from 'drizzle-orm';
 import { app, apiKeyApi, authedApi, type Api, createProject } from '#tests/helpers/app';
 import { signUpTestUser } from '#tests/helpers/auth';
 import { resetDb } from '#tests/helpers/db';
@@ -184,7 +185,9 @@ describe('chat selection', () => {
       models: [catalog.models[1]],
       default: { model: 'model-b', effort: 'max' },
     };
-    expect((await heartbeat(changed)).status).toBe(200);
+    expect((await heartbeat({ ...changed, attempt: 2 })).status).toBe(404);
+    expect(await home()).toBeNull();
+    expect((await heartbeat({ ...changed, attempt: 1 })).status).toBe(200);
     expect(await home()).toEqual({ default: changed.default, models: changed.models });
     expect((await sendSelected(asOwner, agent.id, exact)).status).toBe(400);
     expect((await heartbeat({ ...changed, models: [] })).status).toBe(200);
@@ -297,7 +300,26 @@ describe('chat selection', () => {
     expect((await turn.events.post({ events: [receipt(message!.id)] })).status).toBe(200);
     const duplicate = await turn.events.post({ events: [receipt(message!.id)] });
     expect(duplicate.status).toBe(400);
-    const done = await turn.result.post({ status: 'success' });
+    const batch = {
+      attempt: 1,
+      offset: 0,
+      events: [
+        { type: 'TEXT_MESSAGE_CONTENT' as const, messageId: 'm1', delta: 'Hi' },
+        {
+          type: 'CUSTOM' as const,
+          name: 'usage' as const,
+          value: { inputTokens: 1, outputTokens: 1 },
+        },
+      ],
+    };
+    expect((await turn.events.post(batch)).status).toBe(200);
+    expect((await turn.events.post(batch)).status).toBe(200);
+    const [answer] = await db
+      .select()
+      .from(agentChatMessage)
+      .where(eq(agentChatMessage.id, message!.id));
+    expect(answer.content).toBe('Hi');
+    const done = await turn.result.post({ status: 'success', attempt: 1 });
     expect(done.status).toBe(204);
   });
 });

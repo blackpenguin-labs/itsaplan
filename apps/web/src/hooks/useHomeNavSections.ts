@@ -6,6 +6,7 @@ import { HouseIcon } from '@animateicons/react/lucide/house-icon';
 import { InboxIcon } from '@animateicons/react/lucide/inbox-icon';
 import { LayersIcon } from '@animateicons/react/lucide/layers-icon';
 import { LayoutDashboardIcon } from '@animateicons/react/lucide/layout-dashboard-icon';
+import { MessagesSquareIcon } from '@animateicons/react/lucide/messages-square-icon';
 import { CirclePlayIcon } from '@animateicons/react/lucide/circle-play-icon';
 import { StickyNoteIcon } from '@animateicons/react/lucide/sticky-note-icon';
 import { Navigation2Icon } from '@animateicons/react/lucide/navigation-2-icon';
@@ -16,8 +17,10 @@ import { homePath } from '@/utils/paths';
 import { useRunningRunsQuery } from '@/services/runnerQueue.service';
 import SidebarAgentList from '@/components/layout/SidebarAgentList';
 import SidebarProjectTree from '@/components/layout/SidebarProjectTree';
-import SidebarRunningRuns from '@/components/layout/SidebarRunningRuns';
+import SidebarAgentRuns from '@/components/layout/SidebarAgentRuns';
+import SidebarFirstAgent from '@/components/layout/SidebarFirstAgent';
 import { useCurrentWorkspace } from './useCurrentWorkspace';
+import { useDiscussionsUnread } from './useDiscussionsUnread';
 import { useInboxUnread } from './useInboxUnread';
 import { useWorkspaceSlug } from './useWorkspaceSlug';
 
@@ -29,6 +32,7 @@ export function useHomeNavSections(): HomeSections {
   const ws = useWorkspaceSlug();
   const workspaceId = useCurrentWorkspace()?.id;
   const { data: unread } = useInboxUnread(workspaceId ? { workspaceId } : null);
+  const { data: unreadDiscussions } = useDiscussionsUnread(workspaceId ?? null);
   const running = useRunningRunsQuery(null, true).data ?? 0;
   return useHomeSections({
     spaces: [
@@ -48,11 +52,18 @@ export function useHomeNavSections(): HomeSections {
       { key: 'insights', space: HOME_SPACE, label: t('insights') },
       { key: 'project-tree', space: PROJECTS_SPACE, Component: SidebarProjectTree },
       { key: 'ai-team', space: AI_TEAM_SPACE },
-      { key: 'running', space: AI_TEAM_SPACE, Component: SidebarRunningRuns },
+      { key: 'first-agent', space: AI_TEAM_SPACE, Component: SidebarFirstAgent },
+      { key: 'agent-runs', space: AI_TEAM_SPACE, Component: SidebarAgentRuns },
       { key: 'chat-agents', space: AI_TEAM_SPACE, Component: SidebarAgentList },
     ],
     sections: [
       { slug: 'inbox', label: t('allInbox'), icon: InboxIcon, badge: unread },
+      {
+        slug: 'discussions',
+        label: t('discussions'),
+        icon: MessagesSquareIcon,
+        badge: unreadDiscussions,
+      },
       { slug: 'boards', label: t('boards'), icon: LayersIcon, group: 'work' },
       { slug: 'cycles', label: t('cycles'), icon: CirclePlayIcon, group: 'work' },
       { slug: 'initiatives', label: t('initiatives'), icon: Navigation2Icon, group: 'work' },

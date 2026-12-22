@@ -11,6 +11,8 @@
   "save": "저장",
   "saving": "저장 중…",
   "close": "닫기",
+  "previous": "이전",
+  "next": "다음",
   "name": "이름",
   "edit": "편집",
   "language": "언어",
@@ -26,6 +28,10 @@
     "medium": "보통",
     "low": "낮음"
   },
+  "delegate": {
+    "tooltip": "위임 대상: {name}",
+    "working": "{name} 작업 중"
+  },
   "add": "추가",
   "showMore": "더 보기",
   "archived": "보관됨",
@@ -35,6 +41,7 @@
   "fullscreen": "전체 화면",
   "exitFullscreen": "전체 화면 종료",
   "resizePropertiesPanel": "속성 패널 크기 조절",
+  "resizeSidePanel": "사이드 패널 크기 조절",
   "resizeIssuePanel": "이슈 패널 크기 조정",
   "resizeTitleColumn": "제목 열 너비 조절",
   "today": "오늘",

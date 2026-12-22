@@ -17,13 +17,11 @@ export const qk = {
   joinRequest: (id: number) => ['joinRequest', id] as const,
   receivedInvitesPage: (userId: string, email: string, params: unknown) =>
     ['receivedInvites', userId, email, params] as const,
-  externalRunTrace: (runId: number) => ['externalRunTrace', runId] as const,
   runnerQueue: ['runnerQueue'] as const,
   runningRuns: (projectRef: string | null) => ['runnerQueue', 'running', projectRef] as const,
+  workingRuns: ['runnerQueue', 'working'] as const,
   issueAgentRuns: (issueId: number) => ['issueAgentRuns', issueId] as const,
-  issueAgentRunTrace: (issueId: number, runId: number, traceId?: string) =>
-    ['issueAgentRuns', issueId, 'trace', runId, traceId ?? null] as const,
-  internalRunTrace: (runId: number) => ['internalRunTrace', runId] as const,
+  runTrace: (runId: number) => ['runTrace', runId] as const,
   projects: ['projects'] as const,
   teams: ['teams'] as const,
   // One team: its counters and what the caller may do with what it holds.
@@ -184,17 +182,20 @@ export const qk = {
     ['documents', spaceKey, 'document', documentId, 'issues'] as const,
   // Who the "@" menu offers where a mention is written. A document's sits under the
   // document, so what refreshes the document refreshes it too.
-  mentionCandidates: (source: MentionSource) =>
-    source.on === 'document'
-      ? ([
-          'documents',
-          source.spaceKey,
-          'document',
-          source.documentId,
-          'mentions',
-          source.place,
-        ] as const)
-      : (['mentionCandidates', source.projectKey, source.place] as const),
+  mentionCandidates: (source: MentionSource) => {
+    if (source.on === 'document')
+      return [
+        'documents',
+        source.spaceKey,
+        'document',
+        source.documentId,
+        'mentions',
+        source.place,
+      ] as const;
+    if (source.on === 'initiative')
+      return ['mentionCandidates', 'initiative', source.initiativeId] as const;
+    return ['mentionCandidates', source.projectKey, source.place] as const;
+  },
   issueDocumentLinks: (projectKey: string, issueId: number) =>
     ['documents', projectKey, 'issue', issueId] as const,
   initiativeDocumentLinks: (projectKey: string, initiativeId: number) =>
@@ -318,6 +319,7 @@ export const qk = {
   // reads its state from.
   favoriteChatThreads: (projectKey: string | null) =>
     ['aiAgents', projectKey, 'favoriteThreads'] as const,
+  chatAgentRanking: (projectKey: string | null) => ['aiAgents', projectKey, 'ranking'] as const,
   agentThreadMessages: (projectKey: string | null, agentId: number, threadId: string) =>
     ['aiAgents', projectKey, agentId, 'threads', threadId] as const,
   // Everything integration-scoped. A credential belongs to the team, so changing one
@@ -410,6 +412,7 @@ export const qk = {
   initiative: (id: number) => ['initiative', id] as const,
   // Under the initiative's own key, so what refreshes the initiative refreshes it too.
   initiativeReport: (id: number) => ['initiative', id, 'report'] as const,
+  initiativeProgress: (id: number) => ['initiative', id, 'progress'] as const,
   initiativeFeed: (id: number) => ['initiativeFeed', id] as const,
   // Prefix keys: issue mutations invalidate every initiative query without
   // knowing the id (see invalidateInitiatives in issues.service).
@@ -435,6 +438,10 @@ export const qk = {
     ['cycles', 'home', workspaceId, ids?.join(',') ?? 'all', 'completed'] as const,
   homeCycleVelocity: (workspaceId: number, ids: number[] | null) =>
     ['cycles', 'home', workspaceId, ids?.join(',') ?? 'all', 'velocity'] as const,
+  // The running cycles a dashboard shows, and their load, of a project (its key) or of Home
+  // (`workspace:<id>:<ids>`).
+  activeCycles: (place: string) => ['cycles', 'active', place] as const,
+  activeLoad: (place: string) => ['cycles', 'active', place, 'load'] as const,
   // A list in groups, of a project (its key) or of Home (`workspace:<id>:<ids>`).
   cycleGroups: (place: string, params: object) => ['cycles', 'groups', place, params] as const,
   cyclePermissions: (workspaceId: number) => ['cycles', 'permissions', workspaceId] as const,
@@ -455,6 +462,13 @@ export const qk = {
   notifications: (scope: InboxScope | null, filters?: unknown) =>
     ['notifications', scope, filters ?? {}] as const,
   notificationsUnread: (scope: InboxScope | null) => ['notificationsUnread', scope] as const,
+  // A workspace's list and its unread count share the 'discussions' prefix, so one
+  // invalidation covers both; a discussion's messages sit under its header.
+  discussions: (workspaceId: number, search: string) =>
+    ['discussions', workspaceId, 'list', search] as const,
+  discussionsUnread: (workspaceId: number) => ['discussions', workspaceId, 'unread'] as const,
+  discussion: (kind: string, id: number) => ['discussion', kind, id] as const,
+  discussionMessages: (kind: string, id: number) => ['discussion', kind, id, 'messages'] as const,
   // The unread count across every workspace (the app icon badge).
   notificationsUnreadTotal: ['notificationsUnreadTotal'] as const,
   // The home page's lists over the projects of its scope: null stands for every project.

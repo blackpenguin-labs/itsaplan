@@ -108,6 +108,7 @@ function runMatches(term: string) {
 const runStates = {
   failed: sql`${executionState} = 'failed'`,
   active: sql`${executionState} IN ('queued', 'running')`,
+  finished: sql`${executionState} IN ('success', 'failed', 'canceled')`,
 };
 
 // Whether the user manages every run in the project, reads the steps of each, what its agent
@@ -227,6 +228,19 @@ export async function listRunProjects(userId: string, scope: RunListScope) {
     .orderBy(project.name, project.id);
 }
 
+// The issues of a list an agent works on now, each with that agent's user. A run that waits
+// for its turn or a retry is not listed.
+export async function listWorkingRuns(userId: string, scope: RunListScope) {
+  const { ids, visible } = await runListScope(userId, scope);
+  if (!ids.length) return [];
+  return db
+    .selectDistinct({ issueId: issue.id, agentUserId: aiAgent.userId })
+    .from(agentRun)
+    .innerJoin(aiAgent, eq(aiAgent.id, agentRun.agentId))
+    .innerJoin(issue, eq(issue.id, agentRun.issueId))
+    .where(and(visible, sql`${executionState} = 'running'`));
+}
+
 // `state`, `q`, `initiatorIds` and `onlyProjectIds` narrow the list; the counts of waiting,
 // running and failed runs follow all but `state`, so each state can show how many runs it
 // holds.
@@ -293,6 +307,9 @@ export async function listRunnerQueue(
         document: sql<{ id: number; title: string } | null>`(
           SELECT json_build_object('id', d.id, 'title', d.title) FROM project_document d
           WHERE d.id = ${agentRun.documentId})`,
+        initiative: sql<{ id: number; title: string } | null>`(
+          SELECT json_build_object('id', n.id, 'title', n.title) FROM initiative n
+          WHERE n.id = ${agentRun.initiativeId})`,
         ...runOriginColumns,
         canceledBy: actorOf(agentRun.canceledByUserId),
         projectKey: project.key,

@@ -1,4 +1,4 @@
-import { Elysia, t } from 'elysia';
+import { Elysia, t, type DocumentDecoration } from 'elysia';
 import { mcpImageTool, mcpTool } from '#mcp/generate';
 import { noContent } from '#shared/http';
 import { guards, requiresPermission } from '#shared/guards';
@@ -6,6 +6,7 @@ import { authContext } from '#shared/auth-context';
 import { assertPermission, readableProjectIds, requireUser } from '#shared/access';
 import { projectWorkspaceId } from '@repo/db';
 import { HttpError } from '#shared/lib';
+import { isMcpRequest } from '#shared/mcp-request';
 import { lockedWorkspaceIds } from '#shared/workspace-locks';
 import { addFavorite, removeFavorite } from '#modules/favorites/service';
 import { listWorkspacePeople, seesWorkspace } from '#modules/workspaces/service';
@@ -31,14 +32,18 @@ import {
   viewAttachments,
   VIEWABLE_IMAGES,
 } from '#modules/attachments/storage';
+import { CommentReactionResponse, addReactionBody, reactionParams } from '#modules/issues/model';
+import { addReaction, removeReaction } from '#modules/issues/reactions';
 import {
   FeedPageResponse,
+  InitiativeCommentResponse,
   InitiativePermissionsResponse,
   InitiativeGroupListResponse,
   InitiativeLabelOptionsResponse,
   InitiativeOptionListResponse,
   InitiativeOwnerOptionListResponse,
   InitiativePageResponse,
+  InitiativeProgressResponse,
   InitiativeReportResponse,
   InitiativeResponse,
   InitiativeSearchHitListResponse,
@@ -46,8 +51,10 @@ import {
   LinkableInitiativeListResponse,
   awaitingInitiativesQuery,
   createInitiativeBody,
+  createInitiativeCommentBody,
   createWorkspaceInitiativeBody,
   homeInitiativeGroupsQuery,
+  initiativeCommentParams,
   initiativeFeedQuery,
   initiativeGroupsQuery,
   initiativeLabelOptionsQuery,
@@ -59,6 +66,7 @@ import {
   ownerOptionsQuery,
   searchInitiativesQuery,
   updateInitiativeBody,
+  updateInitiativeCommentBody,
   workspaceInitiativesParams,
 } from './model';
 import {
@@ -79,6 +87,14 @@ import {
   type InitiativeSort,
 } from './service';
 import {
+  createInitiativeComment,
+  deleteInitiativeComment,
+  getInitiativeCommentRef,
+  updateInitiativeComment,
+} from './comments';
+import {
+  assertCommentsOnInitiative,
+  assertInitiativeAction,
   assertCreatesInitiative,
   assertReadsInitiatives,
   getInitiativeOwner,
@@ -98,7 +114,7 @@ import {
   type InitiativeAttachmentRow,
 } from './attachments';
 import { listFeed } from './activity';
-import { getInitiativeReport } from './report';
+import { getInitiativeProgress, getInitiativeReport } from './report';
 
 // Public shape returned to the UI, identical to an issue attachment's: never the
 // object key. `url` is the public, no-auth download route, so it can be embedded
@@ -172,6 +188,39 @@ export const initiativeRoutes = new Elysia({
     initiativeAttachment: initiativeGuard('Attachment not found', (p) =>
       getInitiativeAttachmentOwner(p.publicId),
     ),
+    initiativeComment(_enabled: boolean) {
+      return {
+        detail: requiresPermission(['initiatives', 'edit']) as DocumentDecoration,
+        async resolve({ params, user, request }) {
+          const owner = await getInitiativeOwner(
+            Number((params as { initiativeId: string }).initiativeId),
+          );
+          if (!owner) throw new HttpError(404, 'Initiative not found');
+          await assertCommentsOnInitiative(owner, user, request);
+          return { initiativeOwner: owner };
+        },
+      };
+    },
+    // A comment by its id: 'react' takes commenting; 'edit' is the author's alone; 'delete' is
+    // the author's, or of whoever edits the initiative.
+    initiativeCommentEntry(action: 'react' | 'edit' | 'delete') {
+      return {
+        detail: requiresPermission(['initiatives', 'edit']) as DocumentDecoration,
+        async resolve({ params, user, request }) {
+          const ref = await getInitiativeCommentRef(
+            Number((params as { commentId: string }).commentId),
+          );
+          if (!ref) throw new HttpError(404, 'Comment not found');
+          await assertCommentsOnInitiative(ref.owner, user, request);
+          const own = ref.actorUserId === requireUser(user).id;
+          if (action === 'edit' && !own)
+            throw new HttpError(403, 'Only the author can change a comment');
+          if (action === 'delete' && !own)
+            await assertInitiativeAction(ref.owner, user, 'edit', request, 'Comment not found');
+          return { initiativeOwner: ref.owner };
+        },
+      };
+    },
   })
 
   .get(
@@ -624,7 +673,12 @@ export const initiativeRoutes = new Elysia({
         requireUser(user).id,
         request.headers,
       );
-      return listFeed(params.initiativeId, { before, limit, projectIds });
+      return listFeed(params.initiativeId, {
+        before,
+        limit,
+        projectIds,
+        changesOnly: query.changes === 'true',
+      });
     },
     {
       params: initiativeParams,
@@ -635,6 +689,148 @@ export const initiativeRoutes = new Elysia({
         summary: 'Get an initiative feed',
         description: "Get an initiative's activity feed.",
         ...mcpTool('list_initiative_activity'),
+      },
+    },
+  )
+
+  .post(
+    '/initiatives/:initiativeId/comments',
+    async ({ body, user, set, initiativeOwner, request }) => {
+      set.status = 201;
+      return createInitiativeComment(initiativeOwner, {
+        actorUserId: requireUser(user).id,
+        body: body.body,
+        replyToId: body.replyToId,
+        mcpOnly: isMcpRequest(request.headers),
+      });
+    },
+    {
+      params: initiativeParams,
+      body: createInitiativeCommentBody,
+      initiativeComment: true,
+      response: { 201: InitiativeCommentResponse, ...commonErrors },
+      detail: {
+        summary: 'Add a comment to an initiative',
+        description:
+          'Add a comment to an initiative. Pass replyToId to reply to an existing comment of ' +
+          'the initiative. @username in the body notifies that member or AI agent.',
+        ...mcpTool('add_initiative_comment'),
+      },
+    },
+  )
+
+  .patch(
+    '/initiative-comments/:commentId',
+    async ({ params, body, user, initiativeOwner, request }) =>
+      updateInitiativeComment(
+        initiativeOwner,
+        params.commentId,
+        body.body,
+        requireUser(user).id,
+        isMcpRequest(request.headers),
+      ),
+    {
+      params: initiativeCommentParams,
+      body: updateInitiativeCommentBody,
+      initiativeCommentEntry: 'edit',
+      response: { 200: InitiativeCommentResponse, ...commonErrors },
+      detail: {
+        summary: 'Edit an initiative comment',
+        description:
+          "Change your own comment's text on an initiative. Members newly mentioned in the edit " +
+          'are notified, and newly mentioned agents run.',
+        ...mcpTool('update_initiative_comment'),
+      },
+    },
+  )
+
+  .delete(
+    '/initiative-comments/:commentId',
+    async ({ params }) => {
+      await deleteInitiativeComment(params.commentId);
+      return noContent();
+    },
+    {
+      params: initiativeCommentParams,
+      initiativeCommentEntry: 'delete',
+      response: { 204: t.Void(), ...commonErrors },
+      detail: {
+        summary: 'Delete an initiative comment',
+        description:
+          "Delete a comment of an initiative and its replies. Another member's comment takes " +
+          'the right to edit the initiative.',
+        ...mcpTool('delete_initiative_comment'),
+      },
+    },
+  )
+
+  .post(
+    '/initiative-comments/:commentId/reactions',
+    async ({ params, body, user, set, initiativeOwner }) => {
+      set.status = 201;
+      return addReaction(params.commentId, requireUser(user).id, body.emoji, {
+        initiative: initiativeOwner,
+      });
+    },
+    {
+      params: initiativeCommentParams,
+      body: addReactionBody,
+      initiativeCommentEntry: 'react',
+      response: { 201: t.Array(CommentReactionResponse), ...commonErrors, ...errors(409) },
+      detail: {
+        summary: 'React to an initiative comment',
+        description:
+          'Add your emoji reaction to a comment of an initiative. Pass the emoji character. ' +
+          'Repeating one does nothing. Returns 409 when the comment has the maximum number of ' +
+          'different emoji.',
+        ...mcpTool('add_initiative_comment_reaction', { idempotentHint: true }),
+      },
+    },
+  )
+
+  .delete(
+    '/initiative-comments/:commentId/reactions/:emoji',
+    async ({ params, user }) => {
+      await removeReaction(params.commentId, requireUser(user).id, params.emoji);
+      return noContent();
+    },
+    {
+      params: reactionParams,
+      initiativeCommentEntry: 'react',
+      response: { 204: t.Void(), ...commonErrors },
+      detail: {
+        summary: 'Remove a reaction from an initiative comment',
+        description:
+          'Remove your emoji reaction from a comment of an initiative. Removing one that is not ' +
+          'there does nothing.',
+        ...mcpTool('remove_initiative_comment_reaction', { destructiveHint: false }),
+      },
+    },
+  )
+
+  .get(
+    '/initiatives/:initiativeId/progress',
+    async ({ params, initiativeOwner, user, request }) => {
+      const userId = requireUser(user).id;
+      const [found, visible] = await Promise.all([
+        getInitiative(params.initiativeId, userId, request.headers),
+        initiativeIssueProjects(initiativeOwner.workspaceId, userId, request.headers),
+      ]);
+      if (!found) throw new HttpError(404, 'Initiative not found');
+      return {
+        initiative: found,
+        ...(await getInitiativeProgress(params.initiativeId, visible)),
+      };
+    },
+    {
+      params: initiativeParams,
+      initiative: 'read',
+      response: { 200: InitiativeProgressResponse, ...commonErrors },
+      detail: {
+        summary: "Get an initiative's progress",
+        description:
+          'The initiative with the summary and the burnup of its report, as a dashboard shows ' +
+          'them. Needs work item read in a project of its issues, as the report does.',
       },
     },
   )

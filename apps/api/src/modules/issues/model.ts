@@ -839,6 +839,13 @@ export const updateIssueBody = t.Object({
   ),
   title: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ maxLength: ISSUE_TEXT_LIMIT })),
+  onlyIfDescription: t.Optional(
+    t.String({
+      maxLength: ISSUE_TEXT_LIMIT,
+      description:
+        'For a description-only update, write only if the stored description matches this text. Otherwise return the current issue unchanged.',
+    }),
+  ),
   priority: t.Optional(t.Nullable(t.String({ description: 'urgent, high, medium or low.' }))),
   estimatePoints: t.Optional(EstimatePointsSchema),
   estimateMinutes: t.Optional(EstimateMinutesSchema),
@@ -932,7 +939,7 @@ export const commentParams = t.Object({
 });
 
 // The service checks that the text is one emoji; the length bounds it before that.
-const reactionEmoji = t.String({
+export const reactionEmoji = t.String({
   minLength: 1,
   maxLength: 64,
   description: 'One emoji, such as 👍 or ✅.',
@@ -960,18 +967,16 @@ export const BulkDeletedResponse = t.Object({ deleted: t.Number() });
 
 export const MovedSubtasksResponse = t.Object({ moved: t.Number() });
 
-export const BoardResponse = t.Object({ issues: t.Array(BoardIssueResponse) });
+export const BoardResponse = t.Object({
+  issues: t.Array(BoardIssueResponse),
+  boardRev: t.String(),
+});
 
 export const WatchStateResponse = t.Object({ ok: t.Boolean() });
 
 export const issueAgentRunsQuery = t.Object({
   before: t.Optional(t.Numeric({ minimum: 1, multipleOf: 1 })),
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50, multipleOf: 1, default: 25 })),
-});
-
-export const issueAgentRunParams = t.Object({
-  issueId: t.Numeric(),
-  runId: t.Numeric(),
 });
 
 export const IssueAgentRunPageResponse = t.Object({

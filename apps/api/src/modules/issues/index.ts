@@ -1,7 +1,7 @@
 import { Elysia, t, type DocumentDecoration } from 'elysia';
 import { applyActionBody } from '#modules/actions/model';
 import { applyAction } from '#modules/actions/service';
-import { listIssueAgentRuns, getIssueAgentRunTrace } from './agent-runs';
+import { listIssueAgentRuns } from './agent-runs';
 import { mcpCompactTool, mcpTool } from '#mcp/generate';
 import { noContent } from '#shared/http';
 import {
@@ -124,10 +124,7 @@ import {
 import {
   issueParams,
   issueAgentRunsQuery,
-  issueAgentRunParams,
   IssueAgentRunPageResponse,
-  IssueAgentRunTraceResponse,
-  issueAgentTraceQuery,
   issueDevelopmentLinkParams,
   issueDevelopmentRepositoryParams,
   issueDevelopmentListQuery,
@@ -945,9 +942,18 @@ export const issueRoutes = new Elysia({ name: 'issues', detail: { tags: ['Issues
     async ({ params, body, user, projectId, request }) => {
       const actorUserId = requireUser(user).id;
       const issueId = params.issueId;
-      const { labelIds, ...patch } = body;
+      const { labelIds, onlyIfDescription, ...patch } = body;
+      if (
+        onlyIfDescription !== undefined &&
+        (patch.description === undefined ||
+          labelIds !== undefined ||
+          Object.keys(patch).length !== 1)
+      ) {
+        throw new HttpError(400, 'onlyIfDescription requires a description-only update');
+      }
       const movedByAutomation: AutomationMove[] = [];
       const issue = await updateIssue(issueId, patch, actorUserId, {
+        onlyIfDescription,
         automationMoves: movedByAutomation,
         headers: request.headers,
       });
@@ -1525,37 +1531,6 @@ export const issueRoutes = new Elysia({ name: 'issues', detail: { tags: ['Issues
     },
   )
 
-  .get(
-    '/issues/:issueId/agent-runs/:runId/trace',
-    async ({ params, user, query, projectId }) => {
-      const trace = await getIssueAgentRunTrace(
-        projectId,
-        params.issueId,
-        params.runId,
-        requireUser(user).id,
-        query.traceId,
-      );
-      if (trace === undefined) throw new HttpError(404, 'Run not found');
-      return Response.json(trace);
-    },
-    {
-      params: issueAgentRunParams,
-      query: issueAgentTraceQuery,
-      issueAgentRuns: true,
-      response: {
-        200: IssueAgentRunTraceResponse,
-        ...commonErrors,
-      },
-      detail: {
-        summary: "Read an issue run's trace",
-        description:
-          'The selected or latest recorded attempt, with a link to the previous one. ' +
-          'Null when no latest trace is available. Also takes creating or changing agents in ' +
-          "the project, unless the caller runs the team, owns the project or is the run's initiator.",
-      },
-    },
-  )
-
   // The time logged on the issue. The entries are their own read: the issue payload
   // carries their sum, which is what a board and the Time property show, and only
   // the section that lists them needs the entries themselves.
@@ -1927,7 +1902,7 @@ export const issueRoutes = new Elysia({ name: 'issues', detail: { tags: ['Issues
     '/comments/:commentId/reactions',
     async ({ params, body, user, set, projectId }) => {
       set.status = 201;
-      return addReaction(params.commentId, requireUser(user).id, body.emoji, projectId);
+      return addReaction(params.commentId, requireUser(user).id, body.emoji, { projectId });
     },
     {
       body: addReactionBody,

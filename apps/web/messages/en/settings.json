@@ -107,6 +107,9 @@
       "comment": {
         "created": "A comment is added"
       },
+      "document_comment": {
+        "created": "A comment is added to a page"
+      },
       "request": {
         "received": "A request comes in",
         "accepted": "A request is accepted",
@@ -116,6 +119,7 @@
     },
     "groups": {
       "issue": "Issue",
+      "document": "Docs",
       "request": "Request"
     }
   },
@@ -445,6 +449,7 @@
     "eventGroups": {
       "issue": "Issues",
       "comment": "Comments",
+      "document_comment": "Page comments",
       "agent_run": "Agent runs"
     },
     "eventTypes": {
@@ -490,6 +495,20 @@
         "deleted": {
           "label": "Deleted",
           "hint": "A comment is deleted."
+        }
+      },
+      "document_comment": {
+        "created": {
+          "label": "Created",
+          "hint": "A comment is posted on a page. Private pages send none."
+        },
+        "updated": {
+          "label": "Updated",
+          "hint": "A page comment is edited, or its thread is resolved or reopened."
+        },
+        "deleted": {
+          "label": "Deleted",
+          "hint": "A page comment is deleted, with its replies."
         }
       },
       "agent_run": {
@@ -720,11 +739,12 @@
       "apiKey": "API key",
       "apiKeyHint": "Create one in Linear under Settings → Security & access → Personal API keys. Read-only access is enough.",
       "stepScope": "Pick a team and project",
-      "scopeHint": "Pick a team, then one of its projects or its issues with no project. Archived issues are imported too.",
+      "scopeHint": "Pick a team, then all of it, one of its projects or its issues with no project. Archived issues are imported too. An entire-team import into a project with no issues keeps Linear's issue numbers.",
       "team": "Team",
       "teamPlaceholder": "Select a team",
       "project": "Project",
       "projectPlaceholder": "Select a project",
+      "entireTeam": "Entire team",
       "noProject": "Issues with no project",
       "noTeams": "This API key can't see any teams."
     },
