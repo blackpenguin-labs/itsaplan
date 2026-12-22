@@ -46,6 +46,7 @@
     "body-parser": "^2.4.0",
     "hono": "^4.13.16",
     "@hono/node-server": "^2.1.6",
+    "parse5": "^8.1.1",
     "qs": "^6.16.1",
     "unzipper": "^0.12.4",
     "uuid": "^11.1.1"
