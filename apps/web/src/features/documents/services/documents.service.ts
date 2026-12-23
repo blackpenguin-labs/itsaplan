@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   keepPreviousData,
   type QueryClient,
@@ -13,6 +14,7 @@ import {
   type ProjectDocument,
   type ProjectDocumentPatch,
   type ProjectDocumentRevisionSummary,
+  type DocumentVisit,
   type ProjectDocumentSummary,
   type DocumentMoveTarget,
   getDocumentSpaceSettings,
@@ -47,6 +49,7 @@ import {
   setDocumentFavorite,
   setDocumentPinned,
   listDocumentRevisions,
+  visitDocument,
   listDocumentAssets,
   uploadDocumentAsset,
   deleteDocumentAsset,
@@ -534,6 +537,26 @@ export function useMovePinnedDocument(spaceKey: string | null) {
   });
 }
 
+// Records the visit when the page opens and again when it is left, so what the viewer saw while
+// it was open does not read as unseen next time. Answers what others saved since the last one.
+export function useDocumentVisit(documentId: number): DocumentVisit['unseen'] {
+  const visit = useQuery({
+    // Outside the 'documents' keys: refreshing the pages would record the visit again.
+    queryKey: ['document-visit', documentId],
+    queryFn: () => visitDocument(documentId),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  // Waiting for the first answer keeps the visit on leaving from racing it.
+  const visited = visit.isSuccess;
+  useEffect(() => {
+    if (!visited) return;
+    return () => void visitDocument(documentId).catch(() => undefined);
+  }, [visited, documentId]);
+  return visit.data?.unseen ?? null;
+}
+
 export function useDocumentRevisionsQuery(
   spaceKey: string | null,
   documentId: number | null,
@@ -608,11 +631,18 @@ export function useUpdateDocument(spaceKey: string | null) {
       updateDocument(documentId, patch),
     onSuccess: (document) => {
       if (!spaceKey) return;
-      qc.setQueryData<ProjectDocument>(qk.document(spaceKey, document.id), document);
+      const key = qk.document(spaceKey, document.id);
+      const current = qc.getQueryData<ProjectDocument>(key);
+      if (current && current.version > document.version) return;
+      qc.setQueryData<ProjectDocument>(key, document);
       qc.setQueriesData<ProjectDocumentSummary[]>(
         { queryKey: qk.documentLists(spaceKey) },
         (previous) =>
-          previous?.map((item) => (item.id === document.id ? summaryOf(document) : item)),
+          previous?.map((item) =>
+            item.id === document.id && item.version <= document.version
+              ? summaryOf(document)
+              : item,
+          ),
       );
       void qc.invalidateQueries({
         queryKey: qk.documentLists(spaceKey),

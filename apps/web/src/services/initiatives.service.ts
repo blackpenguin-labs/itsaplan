@@ -29,6 +29,7 @@ import {
   searchInitiatives,
   getInitiative,
   getInitiativeReport,
+  getInitiativeProgress,
   setInitiativeFavorite,
   createInitiative,
   updateInitiative,
@@ -41,7 +42,7 @@ import { qk } from '@/services/queryKeys';
 // filter loads, but not while another grouping does: their keys name nothing in it.
 export function useInitiativeGroupsQuery(
   scope: InitiativeScope | null,
-  grouping: InitiativeGrouping,
+  grouping: InitiativeGrouping | 'health',
   filter: InitiativeFilter,
   pageSize: number,
 ) {
@@ -170,6 +171,15 @@ export function useInitiativeQuery(id: number | null) {
   });
 }
 
+// An initiative with its report's summary and burnup, for a dashboard.
+export function useInitiativeProgressQuery(id: number | null) {
+  return useQuery({
+    queryKey: qk.initiativeProgress(id ?? 0),
+    queryFn: () => getInitiativeProgress(id!),
+    enabled: id != null,
+  });
+}
+
 export function useInitiativeReportQuery(id: number, enabled = true) {
   return useQuery({
     queryKey: qk.initiativeReport(id),
@@ -274,7 +284,9 @@ export function useDeleteInitiative() {
 export function useInitiativeFeedQuery(id: number | null) {
   return useInfiniteQuery({
     queryKey: qk.initiativeFeed(id ?? 0),
-    queryFn: ({ pageParam }) => listInitiativeFeed(id!, { cursor: pageParam, limit: 25 }),
+    // Comments are read in the Discussion tab.
+    queryFn: ({ pageParam }) =>
+      listInitiativeFeed(id!, { cursor: pageParam, limit: 25, changes: true }),
     initialPageParam: null as FeedCursor | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled: id != null,

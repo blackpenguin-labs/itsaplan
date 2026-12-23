@@ -237,6 +237,8 @@ export const AgentRunResponse = t.Object({
   issueTitle: t.Nullable(t.String()),
   documentId: t.Nullable(t.Number()),
   documentTitle: t.Nullable(t.String()),
+  initiativeId: t.Nullable(t.Number()),
+  initiativeTitle: t.Nullable(t.String()),
   prompt: t.String(),
   attempts: t.Number(),
   lastError: t.Nullable(t.String()),
@@ -355,6 +357,9 @@ export const HomeChatAgentListResponse = t.Array(
 export const ProjectAgentListResponse = t.Array(
   t.Pick(AiAgentResponse, ['id', 'name', 'image', 'kind', 'model']),
 );
+
+// Agent ids in the order a new chat offers them.
+export const ChatAgentRankingResponse = t.Array(t.Number());
 
 // One page of a caller's chat threads (ChatThreadPage).
 export const ChatThreadListResponse = t.Object({
@@ -478,6 +483,18 @@ export const AgentTraceResponse = t.Object({
   ),
   trigger: t.Nullable(agentRunTrigger),
   issueId: t.Nullable(t.Number()),
+  sessionUrl: t.Nullable(
+    t.String({
+      description:
+        "A codex:// link to the session an external agent's attempt worked in. Null when " +
+        'the attempt reported no session.',
+    }),
+  ),
+  truncated: t.Boolean({
+    description:
+      "Whether an external agent's runner reported more events than the trace keeps, so " +
+      'its last steps are missing.',
+  }),
 });
 
 export const AgentTracePageResponse = pageResponse(AgentTraceResponse);
@@ -490,7 +507,8 @@ export const AgentTraceSpanResponse = t.Object({
   type: t.String({
     description:
       "Mastra's span type: 'agent_run' for the run, 'model_generation' and its " +
-      "'model_step' and 'model_inference' spans for the model, 'tool_call' for a tool.",
+      "'model_step' and 'model_inference' spans for the model, 'model_chunk' for what the " +
+      "model wrote, 'tool_call' for a tool.",
   }),
   status: t.String(),
   startedAt: t.String(),

@@ -2,9 +2,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { db, notificationDelivery } from '@repo/db';
 import { asc, eq } from 'drizzle-orm';
-import { authedApi, type Api, createProject } from '#tests/helpers/app';
+import { authedApi, type Api, createProject, ownWorkspaceId } from '#tests/helpers/app';
 import { signUpTestUser } from '#tests/helpers/auth';
+import { createRole } from '#tests/helpers/roles';
 import { resetDb } from '#tests/helpers/db';
+import { notifyIssueChange } from '../../service';
 
 // Notifications are fanned out when an issue changes and read back through the
 // session user's inbox. The actor is never notified about their own action, and
@@ -60,7 +62,6 @@ describe('notifications', () => {
     const before = (await member.api.notifications.get({ query: {} })).data!.items;
     expect(before.map((item) => item.type).sort()).toEqual([
       'assigned',
-      'commented',
       'mentioned',
       'state_changed',
     ]);
@@ -74,17 +75,13 @@ describe('notifications', () => {
     expect(afterRead.filter((item) => item.readAt != null).map((item) => item.type)).toEqual([
       'state_changed',
     ]);
-    expect((await member.api.notifications['read-all'].post()).data!.count).toBe(3);
+    expect((await member.api.notifications['read-all'].post()).data!.count).toBe(2);
     const deleted = await member.api.notifications.delete(undefined, {
       query: { scope: 'read-completed', types: 'state_changed', includeSnoozed: 'false' },
     });
     expect(deleted.data!.count).toBe(1);
     const remaining = (await member.api.notifications.get({ query: {} })).data!.items;
-    expect(remaining.map((item) => item.type).sort()).toEqual([
-      'assigned',
-      'commented',
-      'mentioned',
-    ]);
+    expect(remaining.map((item) => item.type).sort()).toEqual(['assigned', 'mentioned']);
     expect(remaining.every((item) => item.readAt != null)).toBe(true);
   });
 
@@ -96,7 +93,9 @@ describe('notifications', () => {
     const completed = (
       await createIssue(owner.api, doneColumnId, { assigneeUserId: member.userId })
     ).data!;
-    await owner.api.issues({ issueId: completed.id }).comments.post({ body: 'Done' } as never);
+    await owner.api
+      .issues({ issueId: completed.id })
+      .comments.post({ body: `@${member.username} Done` } as never);
 
     const before = (await member.api.notifications.get({ query: {} })).data!.items;
     expect(before).toHaveLength(3);
@@ -105,10 +104,10 @@ describe('notifications', () => {
         .filter((item) => item.issueId === completed.id)
         .map((item) => item.type)
         .sort(),
-    ).toEqual(['assigned', 'commented']);
+    ).toEqual(['assigned', 'mentioned']);
     expect(before.find((item) => item.issueId === active.id)!.type).toBe('assigned');
     expect(before.every((item) => item.readAt == null)).toBe(true);
-    await member.api.notifications['read-all'].post({ types: ['commented'] });
+    await member.api.notifications['read-all'].post({ types: ['mentioned'] });
 
     const assigned = await member.api.notifications.delete(undefined, {
       query: {
@@ -141,8 +140,12 @@ describe('notifications', () => {
     const member = await addMember(owner);
     const other = await addMember(owner);
     const issue = (await createIssue(owner.api, columnId, { assigneeUserId: member.userId })).data!;
-    await other.api.issues({ issueId: issue.id }).comments.post({ body: 'Other actor' } as never);
-    await owner.api.issues({ issueId: issue.id }).comments.post({ body: 'Owner actor' } as never);
+    await other.api
+      .issues({ issueId: issue.id })
+      .comments.post({ body: `@${member.username} Other actor` } as never);
+    await owner.api
+      .issues({ issueId: issue.id })
+      .comments.post({ body: `@${member.username} Owner actor` } as never);
     const items = (await member.api.notifications.get({ query: {} })).data!.items;
     const snoozed = items.find((item) => item.type === 'assigned')!;
     await member.api.notifications({ id: snoozed.id }).snooze.post({
@@ -229,6 +232,122 @@ describe('notifications', () => {
     expect(inbox.data!.items).toHaveLength(1);
   });
 
+  it('keeps inbox links, read flags and project counts with a moved issue tree', async () => {
+    const { owner, columnId, project } = await setup();
+    const member = await addMember(owner);
+    const ops = (await createProject(owner.api, { key: 'OPS', name: 'Operations' })).data!;
+    const target = owner.api.projects({ projectKey: 'OPS' });
+    await target.members.post({ userId: member.userId, role: 'member' });
+    await target.issues.post({
+      title: 'Existing',
+      columnId: (await target.get()).data!.columns[0].id,
+    });
+    const assigned = { assigneeUserId: member.userId };
+    const parent = (await createIssue(owner.api, columnId, assigned)).data!;
+    const child = (await createIssue(owner.api, columnId, { ...assigned, parentId: parent.id }))
+      .data!;
+    const inbox = member.api.notifications;
+    const before = (await inbox.get({ query: {} })).data!.items;
+    const first = before.find((item) => item.issueId === parent.id)!;
+    expect((await inbox({ id: first.id }).read.post({ read: true })).status).toBe(204);
+
+    const moved = await owner.api.issues({ issueId: parent.id }).move.post({ projectId: ops.id });
+    expect(moved.status).toBe(200);
+    expect(moved.data!.sequenceNumber).not.toBe(parent.sequenceNumber);
+    const subtask = (await owner.api.issues({ issueId: child.id }).get()).data!;
+    // A notification prepared before the move can reach the insert afterwards.
+    await notifyIssueChange({
+      projectId: project.id,
+      issueId: parent.id,
+      actorUserId: owner.userId,
+      assignedUserId: member.userId,
+    });
+    const items = (await inbox.get({ query: {} })).data!.items;
+    expect(items.map((item) => item.issueId).sort()).toEqual([parent.id, child.id].sort());
+    for (const item of items) {
+      const issue = item.issueId === parent.id ? moved.data! : subtask;
+      expect(item).toMatchObject({
+        id: before.find((row) => row.issueId === issue.id)!.id,
+        projectId: ops.id,
+        projectKey: 'OPS',
+        issueSeq: issue.sequenceNumber,
+      });
+      expect(item.readAt !== null).toBe(issue.id === parent.id);
+    }
+    const count = async (id: number) =>
+      (await inbox.unread.get({ query: { projectId: String(id) } })).data!.unread;
+    expect(await count(project.id)).toBe(0);
+    expect(await count(ops.id)).toBe(1);
+  });
+
+  it('hides moved issue notifications for recipients who cannot read the destination', async () => {
+    const { owner, columnId } = await setup();
+    const left = await addMember(owner);
+    const restricted = await addMember(owner);
+    const ops = (await createProject(owner.api, { key: 'OPS', name: 'Operations' })).data!;
+    const role = await createRole(owner.api, 'OPS', { name: 'No issues', permissions: {} });
+    const joined = await owner.api.projects({ projectKey: 'OPS' }).members.post({
+      userId: restricted.userId,
+      role: 'member',
+      roleId: role.data!.id,
+    });
+    expect(joined.status).toBe(204);
+    const task = (await createIssue(owner.api, columnId, { assigneeUserId: left.userId })).data!;
+    const client = owner.api.issues({ issueId: task.id });
+    await client.patch({ description: `@${restricted.username} review` });
+    for (const recipient of [left, restricted]) {
+      expect((await recipient.api.notifications.unread.get({ query: {} })).data!.unread).toBe(1);
+    }
+
+    expect((await client.move.post({ projectId: ops.id })).status).toBe(200);
+    for (const recipient of [left, restricted]) {
+      expect((await recipient.api.notifications.get({ query: {} })).data!.items).toHaveLength(0);
+      expect((await recipient.api.notifications.unread.get({ query: {} })).data!.unread).toBe(0);
+    }
+
+    await owner.api
+      .projects({ projectKey: 'OPS' })
+      .members.post({ userId: left.userId, role: 'member' });
+    const restored = (await left.api.notifications.get({ query: {} })).data!.items;
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toMatchObject({ issueId: task.id, projectId: ops.id, readAt: null });
+  });
+
+  for (const rank of ['team manager', 'workspace admin']) {
+    it(`keeps moved issue notifications readable through a ${rank} grant`, async () => {
+      const { owner, columnId, project } = await setup();
+      const member = await addMember(owner);
+      const ops = (await createProject(owner.api, { key: 'OPS', name: 'Operations' })).data!;
+      const role = await createRole(owner.api, 'OPS', { name: 'No issues', permissions: {} });
+      const joined = await owner.api.projects({ projectKey: 'OPS' }).members.post({
+        userId: member.userId,
+        role: 'member',
+        roleId: role.data!.id,
+      });
+      expect(joined.status).toBe(204);
+      if (rank === 'team manager') {
+        const team = owner.api.teams({ teamId: project.teamId });
+        expect(
+          (await team.members({ userId: member.userId }).patch({ role: 'manager' })).status,
+        ).toBe(204);
+      } else {
+        const workspace = owner.api.workspaces({ workspaceId: await ownWorkspaceId(owner.api) });
+        expect((await workspace.managers.post({ userId: member.userId })).status).toBe(201);
+      }
+
+      const task = (await createIssue(owner.api, columnId, { assigneeUserId: member.userId }))
+        .data!;
+      const move = await owner.api.issues({ issueId: task.id }).move.post({ projectId: ops.id });
+      expect(move.status).toBe(200);
+      expect((await member.api.issues({ issueId: task.id }).get()).status).toBe(200);
+      const inbox = member.api.notifications;
+      expect((await inbox.get({ query: {} })).data!.items).toMatchObject([
+        { issueId: task.id, projectId: ops.id },
+      ]);
+      expect((await inbox.unread.get({ query: {} })).data!.unread).toBe(1);
+    });
+  }
+
   it('notifies the new assignee, not the actor', async () => {
     const { owner, columnId } = await setup();
     const member = await addMember(owner);
@@ -278,7 +397,7 @@ describe('notifications', () => {
     });
   });
 
-  it('notifies watchers on a comment', async () => {
+  it('tells watchers about a comment in Discussions, not in the Inbox', async () => {
     const { owner, columnId } = await setup();
     const member = await addMember(owner);
 
@@ -289,15 +408,15 @@ describe('notifications', () => {
 
     // Member comments -> owner (a watcher) gets a 'commented' notification.
     await owner.api.issues({ issueId }).comments.post({ body: 'looking into it' } as never);
-    const comment = (await member.api.issues({ issueId }).comments.post({ body: 'done' })).data!;
+    await member.api.issues({ issueId }).comments.post({ body: 'done' });
 
-    const ownerInbox = await owner.api.notifications.get({ query: { types: 'commented' } });
-    expect(ownerInbox.data!.items).toHaveLength(1);
-    expect(ownerInbox.data!.items[0]).toMatchObject({
-      type: 'commented',
-      actorUserId: member.userId,
-      issueCommentId: comment.id,
-    });
+    const ownerInbox = await owner.api.notifications.get({ query: {} });
+    expect(ownerInbox.data!.items).toHaveLength(0);
+    expect((await owner.api.notifications.unread.get({ query: {} })).data!.unread).toBe(0);
+    const workspaceId = await ownWorkspaceId(owner.api);
+    expect(
+      (await owner.api.workspaces({ workspaceId }).discussions.unread.get()).data!.unread,
+    ).toBe(1);
   });
 
   it('keeps the notification of a deleted comment, pointing at the issue only', async () => {
@@ -605,7 +724,7 @@ describe('push notifications', () => {
     await owner.api.issues({ issueId: issue.id }).comments.post({ body: 'Started on it' });
 
     const inbox = (await member.api.notifications.get({ query: {} })).data!.items;
-    expect(inbox.map((n) => n.type).sort()).toEqual(['assigned', 'commented']);
+    expect(inbox.map((n) => n.type)).toEqual(['assigned']);
     const assigned = inbox.find((n) => n.type === 'assigned');
     const queued = await queuedPushes();
     expect(queued.map((row) => Number(row.recipient)).sort()).toEqual(browsers.sort());

@@ -11,6 +11,8 @@
   "save": "保存",
   "saving": "正在保存…",
   "close": "关闭",
+  "previous": "上一个",
+  "next": "下一个",
   "name": "名称",
   "edit": "编辑",
   "language": "语言",
@@ -26,6 +28,10 @@
     "medium": "中",
     "low": "低"
   },
+  "delegate": {
+    "tooltip": "执行代理：{name}",
+    "working": "{name} 正在处理"
+  },
   "add": "添加",
   "showMore": "显示更多",
   "archived": "已归档",
@@ -35,6 +41,7 @@
   "fullscreen": "全屏",
   "exitFullscreen": "退出全屏",
   "resizePropertiesPanel": "调整属性面板宽度",
+  "resizeSidePanel": "调整侧边栏宽度",
   "resizeIssuePanel": "调整工作项面板大小",
   "resizeTitleColumn": "调整标题列宽",
   "today": "今天",

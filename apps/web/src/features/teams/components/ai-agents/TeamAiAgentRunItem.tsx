@@ -1,4 +1,4 @@
-import AgentRunExternalTrace from '@/components/common/agent-runs/AgentRunExternalTrace';
+import AgentRunTraceSteps from '@/components/common/agent-runs/AgentRunTraceSteps';
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -13,6 +13,9 @@ import TeamAiAgentRunStatus from './TeamAiAgentRunStatus';
 function runSubject(r: AgentRun, t: ReturnType<typeof useTranslations<'teams.agents'>>): string {
   if (r.documentId != null) {
     return [t('documentTask'), r.documentTitle?.trim()].filter(Boolean).join(' · ');
+  }
+  if (r.initiativeId != null) {
+    return [t('initiativeTask'), r.initiativeTitle].filter(Boolean).join(' · ');
   }
   if (r.issueId == null) {
     if (r.trigger === 'api') return t('apiTask');
@@ -90,7 +93,7 @@ export default function TeamAiAgentRunItem({
           {r.executionState === 'queued' && (
             <AgentRunBlock label={t('queue')} value={queueDetail(r, tRuns)} />
           )}
-          {external && <AgentRunExternalTrace run={r} />}
+          <AgentRunTraceSteps run={{ ...r, kind: external ? 'external' : 'internal' }} />
           {outcome && <p className="text-xs text-muted-foreground">{outcome}</p>}
         </div>
       )}

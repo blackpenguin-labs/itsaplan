@@ -11,6 +11,8 @@
   "save": "ذخیره",
   "saving": "در حال ذخیره…",
   "close": "بستن",
+  "previous": "قبلی",
+  "next": "بعدی",
   "name": "نام",
   "edit": "ویرایش",
   "language": "زبان",
@@ -26,6 +28,10 @@
     "medium": "متوسط",
     "low": "پایین"
   },
+  "delegate": {
+    "tooltip": "واگذارشده به {name}",
+    "working": "{name} در حال کار روی آن است"
+  },
   "add": "افزودن",
   "showMore": "نمایش بیشتر",
   "archived": "بایگانی‌شده",
@@ -35,6 +41,7 @@
   "fullscreen": "تمام‌صفحه",
   "exitFullscreen": "خروج از تمام‌صفحه",
   "resizePropertiesPanel": "تغییر اندازه پنل ویژگی‌ها",
+  "resizeSidePanel": "تغییر پهنای پنل کناری",
   "resizeIssuePanel": "تغییر اندازهٔ پنل تسک",
   "resizeTitleColumn": "تغییر اندازه ستون عنوان",
   "today": "امروز",

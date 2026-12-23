@@ -26,6 +26,9 @@ export interface Run {
   // Whether the server accepts reasoning events; absent from an older server, which
   // refuses them.
   thinkingEvents?: boolean;
+  // Whether the server accepts the CUSTOM `usage` event, one per model call; absent from an
+  // older server, which refuses it.
+  usageEvents?: boolean;
 }
 
 // `prompt` carries the conversation so far framed into a task — unless `sessionId` is set,
@@ -33,14 +36,17 @@ export interface Run {
 // there means no session yet: start one and report the id it got.
 export interface ChatMessage {
   id: number;
+  // Sent back on every report, so the server refuses this runner once its lease ran out and
+  // the answer was claimed again.
+  attempts?: number;
   threadId: string;
   prompt: string;
   systemPrompt: string;
   sessionId: string | null;
-  // Absent from an older server.
-  attempts?: number;
   // Only sent to a runner that advertised the selection protocol on the claim.
   selection?: Selection;
+  // Whether the server accepts the CUSTOM `usage` event; absent from an older server.
+  usageEvents?: boolean;
 }
 
 export type ChatEvent = AgUiEvent | { type: 'CUSTOM'; name: 'selection-applied'; value: Receipt };
@@ -62,6 +68,20 @@ export class RequestError extends Error {
   ) {
     super(message);
   }
+}
+
+// A 400 is a batch this instance cannot read, such as reasoning sent to an older replica
+// while an upgrade rolls out. Another replica may read it.
+export function isTransientEventError(error: unknown): boolean {
+  if (error instanceof RequestError) {
+    return (
+      error.status === 400 || error.status === 408 || error.status === 429 || error.status >= 500
+    );
+  }
+  return (
+    error instanceof TypeError ||
+    (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name))
+  );
 }
 
 export class Client {
@@ -197,11 +217,20 @@ export class Client {
     return body.message;
   }
 
-  // `sessionId` binds the thread to that session for every later message in it. True
-  // when the member stopped the answer: the server has no connection to this machine, so
-  // the stop is returned on the calls the runner already makes.
-  async chatEvents(messageId: number, events: ChatEvent[], sessionId?: string): Promise<boolean> {
-    const res = await this.post(`/agent-chats/${messageId}/events`, {
+  // `sessionId` binds the thread to that session for every later message in it. `offset`
+  // is the place of the first event in the answer, so a batch sent again after a lost
+  // response is not stored twice. True when the member stopped the answer: the server has
+  // no connection to this machine, so the stop is returned on the calls the runner
+  // already makes.
+  async chatEvents(
+    message: ChatMessage,
+    offset: number | undefined,
+    events: ChatEvent[],
+    sessionId?: string,
+  ): Promise<boolean> {
+    const res = await this.post(`/agent-chats/${message.id}/events`, {
+      attempt: message.attempts,
+      offset,
       events,
       ...(sessionId && { sessionId }),
     });
@@ -210,22 +239,29 @@ export class Client {
 
   // True when the member stopped the answer. This is how a command that is writing
   // nothing learns of the stop.
-  async chatHeartbeat(messageId: number): Promise<boolean> {
+  async chatHeartbeat(
+    message: Pick<ChatMessage, 'id' | 'attempts' | 'usageEvents'>,
+  ): Promise<boolean> {
     await this.refreshCatalog();
     const catalog = this.catalog;
     const headers = catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined;
+    const attempt = !catalog || message.usageEvents ? message.attempts : undefined;
+    const body = catalog || attempt != null ? { ...catalog, attempt } : undefined;
     return canceled(
-      await this.post(`/agent-chats/${messageId}/heartbeat`, catalog, REQUEST_TIMEOUT_MS, headers),
+      await this.post(`/agent-chats/${message.id}/heartbeat`, body, REQUEST_TIMEOUT_MS, headers),
     );
   }
 
   // `usage` is the size of the context the answer left behind. Left out where the
   // command reported nothing about it, which keeps the number the thread already has.
   async chatResult(
-    messageId: number,
+    message: ChatMessage,
     result: { status: 'success' | 'failed'; error?: string; usage?: ContextUsage | null },
   ): Promise<void> {
-    await this.post(`/agent-chats/${messageId}/result`, result);
+    await this.post(`/agent-chats/${message.id}/result`, {
+      attempt: message.attempts,
+      ...result,
+    });
   }
 }
 

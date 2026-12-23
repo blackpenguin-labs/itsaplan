@@ -107,6 +107,9 @@
       "comment": {
         "created": "댓글이 추가될 때"
       },
+      "document_comment": {
+        "created": "페이지에 댓글이 추가될 때"
+      },
       "request": {
         "received": "요청이 들어올 때",
         "accepted": "요청이 수락될 때",
@@ -116,6 +119,7 @@
     },
     "groups": {
       "issue": "이슈",
+      "document": "문서",
       "request": "요청"
     }
   },
@@ -445,6 +449,7 @@
     "eventGroups": {
       "issue": "작업",
       "comment": "댓글",
+      "document_comment": "페이지 댓글",
       "agent_run": "에이전트 실행"
     },
     "eventTypes": {
@@ -490,6 +495,20 @@
         "deleted": {
           "label": "삭제됨",
           "hint": "댓글이 삭제됩니다."
+        }
+      },
+      "document_comment": {
+        "created": {
+          "label": "생성됨",
+          "hint": "페이지에 댓글이 게시될 때. 비공개 페이지는 보내지 않습니다."
+        },
+        "updated": {
+          "label": "업데이트됨",
+          "hint": "페이지 댓글이 수정되거나 스레드가 해결 또는 다시 열릴 때."
+        },
+        "deleted": {
+          "label": "삭제됨",
+          "hint": "페이지 댓글이 답글과 함께 삭제될 때."
         }
       },
       "agent_run": {
@@ -720,11 +739,12 @@
       "apiKey": "API 키",
       "apiKeyHint": "Linear의 설정 → 보안 및 접근 → 개인 API 키에서 생성하세요. 읽기 전용 권한이면 충분합니다.",
       "stepScope": "팀과 프로젝트 선택",
-      "scopeHint": "팀을 선택한 다음 해당 팀의 프로젝트 하나 또는 프로젝트가 없는 이슈를 선택하세요. 보관된 이슈도 가져옵니다.",
+      "scopeHint": "팀을 선택한 다음 팀 전체, 해당 팀의 프로젝트 하나 또는 프로젝트가 없는 이슈를 선택하세요. 보관된 이슈도 가져옵니다. 이슈가 없는 프로젝트로 팀 전체를 가져오면 Linear의 이슈 번호가 유지됩니다.",
       "team": "팀",
       "teamPlaceholder": "팀 선택",
       "project": "프로젝트",
       "projectPlaceholder": "프로젝트 선택",
+      "entireTeam": "팀 전체",
       "noProject": "프로젝트가 없는 이슈",
       "noTeams": "이 API 키로 접근할 수 있는 팀이 없습니다."
     },

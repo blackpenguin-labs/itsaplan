@@ -9,7 +9,7 @@ import { parseDate } from '@/utils/dates';
 import { cn } from '@/lib/utils';
 import { useSession } from '@/lib/auth-client';
 import { useCreateIssue, useSetFieldValue, useUpdateIssue } from '@/services/issues.service';
-import { fieldDefsForType } from '../../utils/fieldDefs';
+import { fieldDefsForType } from '@/utils/fieldDefs';
 import { useFileDragZone } from '@/hooks/useFileDragZone';
 import { useFilePaste } from '../../hooks/useFilePaste';
 import { useNewIssueAttachments } from '../../hooks/useNewIssueAttachments';
@@ -18,12 +18,11 @@ import {
   insertUploads,
   removeEmbed,
   replaceEmbed,
-  stripEmbed,
   type Embeddable,
 } from '@/components/common/editor/attachmentEmbed';
 import { DESCRIPTION_SECTION, OTHER_SECTION, fieldSectionId } from '../../utils/bodySections';
-import { hasFieldValue } from '../../utils/fieldValues';
-import EstimatePill from '../fields/EstimatePill';
+import { hasFieldValue } from '@/utils/fieldValues';
+import EstimatePill from '@/components/common/fields/EstimatePill';
 import IssueCustomFieldPill from '../fields/IssueCustomFieldPill';
 import IssueAttachButton from '../shared/IssueAttachButton';
 import NewIssueAttachmentStrip from './NewIssueAttachmentStrip';
@@ -33,7 +32,7 @@ import Modal, { useModalFullscreen } from '@/components/common/overlay/Modal';
 import NewIssueBody from './NewIssueBody';
 import AssigneeSelect from '@/components/common/fields/AssigneeSelect';
 import DatePill from '@/components/common/fields/DatePill';
-import DelegateSelect from '../fields/DelegateSelect';
+import DelegateSelect from '@/components/common/fields/DelegateSelect';
 import LabelsSelect from '@/components/common/fields/LabelsSelect';
 import PrioritySelect from '@/components/common/fields/PrioritySelect';
 import StatusSelect from '@/components/common/fields/StatusSelect';
@@ -49,10 +48,10 @@ import {
 } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Pill } from '@/components/common/fields/Pill';
-import InitiativeSelect from '../fields/InitiativeSelect';
-import type { PickedInitiative } from '../fields/IssueInitiativePicker';
+import InitiativeSelect from '@/components/common/fields/InitiativeSelect';
+import type { PickedInitiative } from '@/components/common/fields/IssueInitiativePicker';
 import { useInitiativeQuery } from '@/services/initiatives.service';
-import CycleSelect from '../fields/CycleSelect';
+import CycleSelect from '@/components/common/fields/CycleSelect';
 import NewIssueProjectPick from './NewIssueProjectPick';
 import { useTranslations } from 'next-intl';
 
@@ -244,11 +243,12 @@ export default function NewIssueModal({
     setSaving(true);
     setError(null);
     try {
-      const created = await createIssue.mutateAsync({
+      const initialDescription = attachments.resolveEmbeds(description).trim();
+      let created = await createIssue.mutateAsync({
         projectKey: project.project.ref,
         input: {
           title: title.trim(),
-          description: description.trim() || undefined,
+          description: initialDescription || undefined,
           columnId,
           parentId: defaults.parentId ?? null,
           typeId,
@@ -267,17 +267,17 @@ export default function NewIssueModal({
       // Upload the pending files, then point every embed at its stored URL
       // instead of the local blob: one.
       const storedUrls = await attachments.uploadAll(created.id);
-      const rewrite = (markdown: string) => {
-        let out = markdown;
-        for (const [blobUrl, url] of storedUrls) {
-          out = url ? out.replaceAll(blobUrl, url) : stripEmbed(out, blobUrl);
-        }
-        return out;
-      };
+      const rewrite = (markdown: string) => attachments.resolveEmbeds(markdown, storedUrls);
 
-      const body = rewrite(description);
-      if (body !== description) {
-        await updateIssue.mutateAsync({ id: created.id, patch: { description: body.trim() } });
+      const body = rewrite(description).trim();
+      if (body !== initialDescription) {
+        // The new issue is already visible. If someone edited it during upload,
+        // keep their description and leave the files in the attachments panel.
+        created = await updateIssue.mutateAsync({
+          id: created.id,
+          patch: { description: body },
+          onlyIfDescription: created.description,
+        });
       }
 
       // Set custom field values on the freshly created issue. Body fields are

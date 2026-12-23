@@ -11,6 +11,8 @@
   "save": "Guardar",
   "saving": "Guardando…",
   "close": "Cerrar",
+  "previous": "Anterior",
+  "next": "Siguiente",
   "name": "Nombre",
   "edit": "Editar",
   "language": "Idioma",
@@ -26,6 +28,10 @@
     "medium": "Media",
     "low": "Baja"
   },
+  "delegate": {
+    "tooltip": "Delegado: {name}",
+    "working": "{name} está trabajando en ello"
+  },
   "add": "Añadir",
   "showMore": "Mostrar más",
   "archived": "Archivada",
@@ -35,6 +41,7 @@
   "fullscreen": "Pantalla completa",
   "exitFullscreen": "Salir de pantalla completa",
   "resizePropertiesPanel": "Redimensionar el panel de propiedades",
+  "resizeSidePanel": "Cambiar el ancho del panel lateral",
   "resizeIssuePanel": "Redimensionar el panel del ticket",
   "resizeTitleColumn": "Redimensionar la columna de títulos",
   "today": "Hoy",

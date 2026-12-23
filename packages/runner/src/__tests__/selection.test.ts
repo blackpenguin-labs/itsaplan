@@ -289,11 +289,11 @@ describe('claiming chat turns with a selection wrapper', () => {
     const client = await pollingClient(config(path));
     await writeFile(path, source.replaceAll('model-b', 'model-c'));
     setSystemTime(new Date(Date.now() + 10 * 60_000));
-    expect(await client.chatHeartbeat(7)).toBe(false);
+    expect(await client.chatHeartbeat({ id: 7, attempts: 1, usageEvents: true })).toBe(false);
     expect(sent).toHaveLength(2);
     expect(sent[1]).toMatchObject({
       path: '/agent-chats/7/heartbeat',
-      catalog: { default: { model: 'model-c', effort: null } },
+      catalog: { attempt: 1, default: { model: 'model-c', effort: null } },
     });
   });
 
@@ -337,7 +337,7 @@ describe('claiming chat turns with a selection wrapper', () => {
     await writeFile(path, fail);
     for (const n of [10, 11, 12]) {
       minute(n);
-      await client.chatHeartbeat(1);
+      await client.chatHeartbeat({ id: 1, attempts: 1 });
       expect(sent.at(-1)).toBe('selection-v2');
     }
     minute(13);
