@@ -50,8 +50,12 @@ jobs:
       # patched release; 4.0.7 is the latest. No user-supplied glob reaches it: the api gets
       # it only through Mastra's workspace and skill loaders, which it does not use, and the
       # other paths are build tools.
+      # GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr (domutils <=4.0.2): the patched 4.x needs
+      # domhandler 6, while cheerio 1.2.0 requires domutils ^3.2.2. It reaches the app only
+      # through juice in the mailer, which inlines CSS into the app's own email templates.
+      # Remove both ignores once cheerio accepts a patched domutils.
       - name: Audit dependencies
-        run: bun audit --audit-level=high --ignore=GHSA-fc5q-39xc-vjpf
+        run: bun audit --audit-level=high --ignore=GHSA-fc5q-39xc-vjpf --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-67qx-9g9r-35qr
 
       - name: Script tests
         run: bun test scripts/
