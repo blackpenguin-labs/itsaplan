@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Client, RequestError, type ChatMessage, type Run } from './client';
+import { Client, type ChatMessage, type Run } from './client';
+import { drain } from './drain';
 import { loadConfig, type RunnerConfig } from './config';
 import { startListener } from './listen';
 import { handleChat, handleRun, type Log } from './tasks';
@@ -12,8 +13,6 @@ import { handleChat, handleRun, type Log } from './tasks';
 // messages, claimed by a call that waits on the server for one. A config that lists
 // several agents runs that pair for each of them, in the one process. An agent with
 // `listen` is not polled: the instance sends it its tasks on that port instead.
-
-const ERROR_BACKOFF_MS = 5_000;
 
 function prefixOf(name: string): string {
   return name ? `[itsaplan-runner ${name}]` : '[itsaplan-runner]';
@@ -30,47 +29,6 @@ interface State {
   stopping: boolean;
   // Settles when the runner is asked to stop, for what waits on that rather than polls.
   stopped: Promise<void>;
-}
-
-// Both feeds are drained the same way; they differ in what asking for work means — a poll
-// for runs, a waiting claim for chat. `onEmpty` waits before asking again, and returns
-// false to give the feed up entirely.
-async function drain<T>(
-  state: { stopping: boolean },
-  log: Log,
-  concurrency: number,
-  take: () => Promise<T | null>,
-  run: (item: T) => Promise<void>,
-  onEmpty: () => Promise<boolean>,
-): Promise<void> {
-  const active = new Set<Promise<void>>();
-  let done = false;
-  while (!state.stopping && !done) {
-    if (active.size >= concurrency) {
-      await Promise.race(active);
-      continue;
-    }
-    let item: T | null = null;
-    try {
-      item = await take();
-    } catch (err) {
-      // A key the server refuses will be refused just as much on the next poll, so
-      // stop instead of hiding it in a log line every few seconds.
-      if (err instanceof RequestError && (err.status === 401 || err.status === 403)) throw err;
-      log(`claim failed: ${String(err)}`);
-      // Backing off here and not in onEmpty: a claim that waits on the server returns
-      // instantly when it fails, and retrying it at that rate would hammer both sides.
-      await sleep(ERROR_BACKOFF_MS);
-      continue;
-    }
-    if (!item) {
-      done = !(await onEmpty());
-      continue;
-    }
-    const task = run(item).finally(() => active.delete(task));
-    active.add(task);
-  }
-  await Promise.all(active);
 }
 
 function parseArgv(argv: string[]): { configPath?: string; agent?: string; args: string[] } {
@@ -106,7 +64,6 @@ async function poll(state: State, config: RunnerConfig): Promise<void> {
     `running ${config.agent ?? 'the configured command'}, polling ${config.url} every ` +
       `${config.pollIntervalMs}ms, up to ${config.concurrency} at once`,
   );
-  let chatSupported = true;
   await Promise.all([
     drain<Run>(
       state,
@@ -120,26 +77,15 @@ async function poll(state: State, config: RunnerConfig): Promise<void> {
       },
     ),
     // The claim already waits on the server, so an empty one means the wait ran out and
-    // asking again is the whole delay there is. An instance too old to have the feed
-    // answers 404, and that loop ends rather than asking forever.
+    // asking again is the whole delay there is. A failed claim, a 404 from a proxy while
+    // the instance restarts included, is retried after a backoff.
     drain<ChatMessage>(
       state,
       log,
       config.concurrency,
-      async () => {
-        try {
-          return await client.claimChat();
-        } catch (err) {
-          if (err instanceof RequestError && err.status === 404) {
-            log('this instance has no chat feed — only queued runs will be answered');
-            chatSupported = false;
-            return null;
-          }
-          throw err;
-        }
-      },
+      () => client.claimChat(),
       (message) => handleChat(config, client, log, message),
-      () => Promise.resolve(chatSupported),
+      () => Promise.resolve(true),
     ),
   ]);
 }
