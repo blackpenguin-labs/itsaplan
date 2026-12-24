@@ -83,6 +83,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.pack.outputs.tag }}
+      artifact: ${{ steps.pack.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -102,6 +103,7 @@ jobs:
           bun --filter='@itsaplan/runner' run build
           version=$(bun -p 'require("./packages/runner/package.json").version')
           echo "tag=custom-runner-v$version-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "artifact=itsaplan-runner-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           version="$version-custom-$GITHUB_SHA"
           bun --cwd=packages/runner pm pkg set "version=$version"
 
@@ -118,7 +120,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: itsaplan-runner-${{ github.sha }}-${{ github.run_attempt }}
+          name: ${{ steps.pack.outputs.artifact }}
           path: ${{ runner.temp }}/runner/
           if-no-files-found: error
 
@@ -131,24 +133,50 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.runner.outputs.tag }}
+      REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: itsaplan-runner-${{ github.sha }}-${{ github.run_attempt }}
+          name: ${{ needs.runner.outputs.artifact }}
           path: ${{ runner.temp }}/runner
 
-      - name: Create the pre-release or add missing assets
+      - name: Create the pre-release and add missing assets
         shell: bash
         working-directory: ${{ runner.temp }}/runner
         run: |
           assets=("itsaplan-runner-$GITHUB_SHA.tgz" SHA256SUMS)
-          # No --clobber: an asset that already exists makes the upload fail.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --prerelease --title "$TAG" \
-              --notes "Custom runner build of commit $GITHUB_SHA."
+          # The release is created as a draft and published once both assets exist,
+          # so a failed earlier attempt leaves a draft that this run completes.
+          # An existing asset is never overwritten; one that differs fails the job.
+          find_release() {
+            gh api --paginate "repos/$REPO/releases" \
+              --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"'
+          }
+          read -r id draft <<< "$(find_release)"
+          if [[ -z "$id" ]]; then
+            gh release create "$TAG" --repo "$REPO" --target "$GITHUB_SHA" --draft --prerelease \
+              --title "$TAG" --notes "Custom runner build of commit $GITHUB_SHA."
+            read -r id draft <<< "$(find_release)"
+          fi
+
+          for name in "${assets[@]}"; do
+            asset_id=$(gh api "repos/$REPO/releases/$id" \
+              --jq ".assets[] | select(.name == \"$name\") | .id")
+            if [[ -z "$asset_id" ]]; then
+              gh release upload "$TAG" "$name" --repo "$REPO"
+              continue
+            fi
+            remote=$(gh api -H 'Accept: application/octet-stream' \
+              "repos/$REPO/releases/assets/$asset_id" | sha256sum | cut -d' ' -f1)
+            local_sum=$(sha256sum "$name" | cut -d' ' -f1)
+            if [[ "$remote" != "$local_sum" ]]; then
+              echo "::error::Release $TAG already has a different $name. Delete that release and its tag, then run the workflow again."
+              exit 1
+            fi
+          done
+
+          if [[ "$draft" == true ]]; then
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease
           fi
           printf 'Release `%s`\n\n%s/%s/releases/download/%s/SHA256SUMS\n' \
-            "$TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"
+            "$TAG" "$GITHUB_SERVER_URL" "$REPO" "$TAG" >> "$GITHUB_STEP_SUMMARY"
