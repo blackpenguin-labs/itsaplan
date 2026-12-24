@@ -140,43 +140,16 @@ jobs:
           name: ${{ needs.runner.outputs.artifact }}
           path: ${{ runner.temp }}/runner
 
-      - name: Create the pre-release and add missing assets
+      - name: Create the pre-release
         shell: bash
         working-directory: ${{ runner.temp }}/runner
         run: |
-          assets=("itsaplan-runner-$GITHUB_SHA.tgz" SHA256SUMS)
-          # The release is created as a draft and published once both assets exist,
-          # so a failed earlier attempt leaves a draft that this run completes.
-          # An existing asset is never overwritten; one that differs fails the job.
-          find_release() {
-            gh api --paginate "repos/$REPO/releases" \
-              --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"'
-          }
-          read -r id draft <<< "$(find_release)"
-          if [[ -z "$id" ]]; then
-            gh release create "$TAG" --repo "$REPO" --target "$GITHUB_SHA" --draft --prerelease \
-              --title "$TAG" --notes "Custom runner build of commit $GITHUB_SHA."
-            read -r id draft <<< "$(find_release)"
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Delete the release and its tag by hand, then run the workflow again."
+            exit 1
           fi
-
-          for name in "${assets[@]}"; do
-            asset_id=$(gh api "repos/$REPO/releases/$id" \
-              --jq ".assets[] | select(.name == \"$name\") | .id")
-            if [[ -z "$asset_id" ]]; then
-              gh release upload "$TAG" "$name" --repo "$REPO"
-              continue
-            fi
-            remote=$(gh api -H 'Accept: application/octet-stream' \
-              "repos/$REPO/releases/assets/$asset_id" | sha256sum | cut -d' ' -f1)
-            local_sum=$(sha256sum "$name" | cut -d' ' -f1)
-            if [[ "$remote" != "$local_sum" ]]; then
-              echo "::error::Release $TAG already has a different $name. Delete that release and its tag, then run the workflow again."
-              exit 1
-            fi
-          done
-
-          if [[ "$draft" == true ]]; then
-            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease
-          fi
+          gh release create "$TAG" "itsaplan-runner-$GITHUB_SHA.tgz" SHA256SUMS --repo "$REPO" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "$TAG" --notes "Custom runner build of commit $GITHUB_SHA."
           printf 'Release `%s`\n\n%s/%s/releases/download/%s/SHA256SUMS\n' \
             "$TAG" "$GITHUB_SERVER_URL" "$REPO" "$TAG" >> "$GITHUB_STEP_SUMMARY"
