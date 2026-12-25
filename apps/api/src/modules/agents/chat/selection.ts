@@ -1,7 +1,8 @@
 import { agentChatCatalog, db } from '@repo/db';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import {
   CATALOG_LIMIT,
+  CATALOG_REJECTED,
   LEGACY_PROTOCOL,
   SELECTION_PROTOCOL,
   validCatalog,
@@ -25,7 +26,8 @@ export async function advertise(
   catalog: unknown,
 ): Promise<Advertisement> {
   if (protocol !== SELECTION_PROTOCOL) {
-    if (catalog != null) throw new HttpError(400, 'Unsupported chat catalog protocol');
+    if (catalog != null)
+      throw new HttpError(400, 'Unsupported chat catalog protocol', CATALOG_REJECTED);
     await db.delete(agentChatCatalog).where(eq(agentChatCatalog.agentId, agent.id));
     return { version: protocol === LEGACY_PROTOCOL ? 1 : 0 };
   }
@@ -33,12 +35,28 @@ export async function advertise(
     !validCatalog(catalog, agent.username) ||
     Buffer.byteLength(JSON.stringify(catalog)) > CATALOG_LIMIT
   )
-    throw new HttpError(400, 'Invalid chat catalog');
+    throw new HttpError(400, 'Invalid chat catalog', CATALOG_REJECTED);
   await db
     .insert(agentChatCatalog)
     .values({ agentId: agent.id, catalog, expiresAt })
     .onConflictDoUpdate({ target: agentChatCatalog.agentId, set: { catalog, expiresAt } });
   return { version: catalog.models.length ? 2 : 0, catalog };
+}
+
+// An older runner heartbeats without a catalog, so the one its claim stored is kept. Its
+// heartbeats are as far apart as the catalog lasts, hence the grace after expiry.
+export async function renewCatalog(agent: RunnerAgent) {
+  await db
+    .update(agentChatCatalog)
+    .set({ expiresAt })
+    .where(
+      and(
+        eq(agentChatCatalog.agentId, agent.id),
+        // A catalog stored before a rename is one the server now refuses.
+        sql`${agentChatCatalog.catalog}->>'agent' = ${agent.username}`,
+        gt(agentChatCatalog.expiresAt, sql`now() - interval '60 seconds'`),
+      ),
+    );
 }
 
 // Keep the reset target immutable even if a different catalog arrives during the turn.

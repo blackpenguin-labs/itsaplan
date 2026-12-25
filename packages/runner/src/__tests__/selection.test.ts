@@ -297,6 +297,57 @@ describe('claiming chat turns with a selection wrapper', () => {
     });
   });
 
+  it('runs a selected turn whose first heartbeat catalog is refused', async () => {
+    const heartbeats: (string | null)[] = [];
+    const results: unknown[] = [];
+    globalThis.fetch = (async (input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get('x-chat-agent') === 'discover')
+        return Response.json({ message: null }, { headers: { 'x-chat-agent': exact.agent } });
+      const path = new URL(String(input)).pathname;
+      if (path === '/agent-chats/claim') return Response.json({ message: null });
+      if (path.endsWith('/result')) results.push(JSON.parse(String(init?.body)));
+      if (path.endsWith('/heartbeat')) {
+        heartbeats.push(headers.get('x-chat-selection'));
+        // The agent was renamed on the server since the claim.
+        if (headers.has('x-chat-selection'))
+          return Response.json(
+            { error: 'Invalid chat catalog', code: 'CHAT_CATALOG_REJECTED' },
+            { status: 400 },
+          );
+      }
+      return Response.json({ canceled: false });
+    }) as typeof fetch;
+    const cfg = config(await wrapper('renamed', ack));
+    const client = await pollingClient(cfg);
+
+    await answer(cfg, client, message(), new AbortController());
+
+    expect(heartbeats).toEqual(['selection-v2', null]);
+    expect(results).toEqual([expect.objectContaining({ status: 'success' })]);
+    expect(client.chatCatalog()).toBeUndefined();
+  });
+
+  it('keeps the identity and the error on any other refused heartbeat', async () => {
+    for (const body of ['{"error":"Bad attempt"}', 'Bad Request', 'null']) {
+      let heartbeats = 0;
+      globalThis.fetch = (async (input, init) => {
+        if (new Headers(init?.headers).get('x-chat-agent') === 'discover')
+          return Response.json({ message: null }, { headers: { 'x-chat-agent': exact.agent } });
+        if (!new URL(String(input)).pathname.endsWith('/heartbeat'))
+          return Response.json({ message: null });
+        heartbeats++;
+        return new Response(body, { status: 400 });
+      }) as typeof fetch;
+      const client = await pollingClient(config(await wrapper('refused', ack)));
+
+      await expect(client.chatHeartbeat({ id: 7, attempts: 1 })).rejects.toThrow(body);
+
+      expect(heartbeats).toBe(1);
+      expect(client.chatCatalog()?.agent).toBe(exact.agent);
+    }
+  });
+
   it('uses the discovered username and keeps the log label', async () => {
     const cfg = { ...config(await wrapper('label', ack)), name: 'planner' };
     const sent = claims(null, { message: null }, 'agent-a-second');

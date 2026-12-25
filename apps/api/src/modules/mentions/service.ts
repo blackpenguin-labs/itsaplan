@@ -246,7 +246,9 @@ export async function listInitiativeMentionCandidates(
     }));
 }
 
-// Agent comments start runs only through the configured owner-scoped exception.
+// Queues a run for each agent a comment reached. A comment an agent wrote starts no
+// run, which stops agents from setting each other, or themselves, off. The exception
+// is a mention marked `allowedAgentMention`, which never names the author.
 export async function queueMentionRuns(input: {
   projectId: number;
   actorUserId: string | null;

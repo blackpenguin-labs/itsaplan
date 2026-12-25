@@ -61,8 +61,16 @@ async function claim(apiKey: string, protocol?: string, value: unknown = catalog
       body: protocol ? JSON.stringify(value) : undefined,
     }),
   );
-  const body = (await res.json()) as { message: { id: number; selection?: unknown } | null };
-  return { status: res.status, header: res.headers.get('x-chat-selection'), message: body.message };
+  const body = (await res.json()) as {
+    code?: string;
+    message: { id: number; selection?: unknown } | null;
+  };
+  return {
+    status: res.status,
+    header: res.headers.get('x-chat-selection'),
+    ...(body.code && { code: body.code }),
+    message: body.message,
+  };
 }
 
 const receipt = (messageId: number, patch: Record<string, unknown> = {}) => ({
@@ -148,7 +156,10 @@ describe('chat selection', () => {
       { ...catalog, extra: true },
       { ...catalog, models: [null] },
     ])
-      expect((await claim(apiKey, 'selection-v2', invalid)).status).toBe(400);
+      expect(await claim(apiKey, 'selection-v2', invalid)).toMatchObject({
+        status: 400,
+        code: 'CHAT_CATALOG_REJECTED',
+      });
     expect((await sendSelected(asOwner, agent.id, exact)).status).toBe(409);
     expect(await db.select().from(agentChatMessage)).toHaveLength(0);
   });
@@ -192,6 +203,39 @@ describe('chat selection', () => {
     expect((await sendSelected(asOwner, agent.id, exact)).status).toBe(400);
     expect((await heartbeat({ ...changed, models: [] })).status).toBe(200);
     expect(await home()).toBeNull();
+  });
+
+  it('keeps the catalog through the bodiless heartbeats of an older runner', async () => {
+    const { apiKey, asOwner, agent, asRunner } = await setup();
+    await claim(apiKey, 'selection-v2');
+    const sent = await sendSelected(asOwner, agent.id, exact);
+    await claim(apiKey, 'selection-v2');
+    const beat = asRunner['agent-chats']({ messageId: sent.data!.messageId }).heartbeat;
+    const home = async () => (await asOwner['ai-agents'].get()).data![0].chatSelection;
+    for (const body of [undefined, { attempt: 1 }]) {
+      await db.update(agentChatCatalog).set({ expiresAt: new Date(Date.now() - 5_000) });
+      expect((await beat.post(body)).status).toBe(200);
+      expect(await home()).toEqual({ default: catalog.default, models: catalog.models });
+    }
+  });
+
+  it('stops renewing a catalog stored before the agent was renamed', async () => {
+    const { apiKey, asOwner, agent, asRunner } = await setup();
+    await claim(apiKey, 'selection-v2');
+    const sent = await sendSelected(asOwner, agent.id, exact);
+    await claim(apiKey, 'selection-v2');
+    const beat = asRunner['agent-chats']({ messageId: sent.data!.messageId }).heartbeat;
+    const renamed = await asOwner
+      .teams({ teamId: agent.teamId })
+      ['ai-agents']({ agentId: agent.id })
+      .patch({ username: 'agent-b' });
+    expect(renamed.status).toBe(200);
+    const expiresAt = new Date(Date.now() + 5_000);
+    await db.update(agentChatCatalog).set({ expiresAt });
+
+    expect((await beat.post()).status).toBe(200);
+
+    expect((await db.select().from(agentChatCatalog))[0].expiresAt).toEqual(expiresAt);
   });
 
   it('fails a queued turn before execution if the runner no longer offers the choice', async () => {

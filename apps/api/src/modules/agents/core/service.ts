@@ -76,6 +76,11 @@ import { countsExternalWork } from '../runner/external-trace';
 
 export type AgentKind = 'external' | 'internal';
 
+// Which runs an external agent's runner is served. 'team', the default: any
+// member's runs, so an agent added to a project works for the whole team. 'owner':
+// only runs triggered by the member who created it, for a runner whose machine and
+// credentials should serve nobody else. Agents listed in AGENT_OWNER_TRIGGER_USER_IDS
+// may also delegate to and mention an 'owner' agent of the same owner.
 export type RunnerScope = 'owner' | 'team';
 
 // The reasoning effort levels the provider SDKs share (see runtime/index.ts).
@@ -726,8 +731,12 @@ export async function getAgentInProjects(
   return rows[0] ? mapAgent(rows[0]) : null;
 }
 
-// The default runner scope check. An owner-scoped runner whose owner was deleted
-// accepts runs from project members.
+// An agent may run for whoever triggered it: always an internal agent, which runs on
+// our side, and an external one only when its runner is team-scoped or the trigger
+// came from the agent's owner, whose machine that runner is. An 'owner'-scoped agent
+// without an owner names nobody to restrict it to — the account was deleted — so it
+// takes any member's runs rather than silently stopping. Delegations and mentions also
+// accept the agents isAllowedOwnerTrigger lets through.
 export function isTriggerableBy(
   agent: { kind: string; runnerScope: string; ownerUserId: string | null },
   actorUserId: string | null,
@@ -828,7 +837,12 @@ export interface MentionTriggerAgent {
   allowedAgentMention: boolean;
 }
 
-// A mention cannot start agents in projects their team has not opened to them.
+// Agents working in the project whose bot user is among the given ids and that react
+// to mentions. Turns the user ids parsed from a comment's mentions into the agents that
+// should run for the comment's author. An agent of the team that is not a member of
+// this project is left out: a mention must not pull a key into a project the team
+// never opened it to. `allowedAgentMention` marks an agent that an agent author may
+// start under AGENT_OWNER_TRIGGER_USER_IDS.
 export async function listMentionTriggerAgents(
   projectId: number,
   userIds: string[],

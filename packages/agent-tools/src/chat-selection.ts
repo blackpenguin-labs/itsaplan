@@ -1,6 +1,8 @@
 export const CATALOG_LIMIT = 16 * 1024;
 export const SELECTION_PROTOCOL = 'selection-v2';
 export const LEGACY_PROTOCOL = 'codex-v1';
+// Error code of a 400 that refuses the advertised catalog and nothing else in the request.
+export const CATALOG_REJECTED = 'CHAT_CATALOG_REJECTED';
 
 export type Applied = { model: string | null; effort: string | null };
 export type Catalog = {

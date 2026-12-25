@@ -18,8 +18,9 @@ import {
   LEGACY_PROTOCOL,
   SELECTION_PROTOCOL,
   CATALOG_LIMIT,
+  CATALOG_REJECTED,
 } from '@repo/agent-tools/chat-selection';
-import { advertise, requested } from './selection';
+import { advertise, renewCatalog, requested } from './selection';
 import { homeChatGuard } from '../home-chat';
 import {
   ChatAckResponse,
@@ -300,7 +301,7 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
         return { message: null };
       }
       if (Number(request.headers.get('content-length')) > CATALOG_LIMIT)
-        throw new HttpError(400, 'Chat catalog too large');
+        throw new HttpError(400, 'Chat catalog too large', CATALOG_REJECTED);
       const message = await claimNextMessage(agent, request.headers.get('x-chat-selection'), body);
       if (message?.selection)
         set.headers['x-chat-selection'] =
@@ -352,12 +353,15 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
     '/agent-chats/:messageId/heartbeat',
     async ({ agent, params, request, body }) => {
       if (Number(request.headers.get('content-length')) > CATALOG_LIMIT)
-        throw new HttpError(400, 'Chat catalog too large');
+        throw new HttpError(400, 'Chat catalog too large', CATALOG_REJECTED);
       const { attempt, ...catalog } = body ?? {};
       const ack = await heartbeatMessage(agent.id, params.messageId, attempt);
       if (!ack) throw new HttpError(404, 'Message not found');
-      if (!ack.canceled && Object.keys(catalog).length > 0)
-        await advertise(agent, request.headers.get('x-chat-selection'), catalog);
+      if (!ack.canceled) {
+        if (Object.keys(catalog).length > 0)
+          await advertise(agent, request.headers.get('x-chat-selection'), catalog);
+        else await renewCatalog(agent);
+      }
       return ack;
     },
     {

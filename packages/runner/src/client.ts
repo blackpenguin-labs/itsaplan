@@ -1,6 +1,7 @@
 import type { AgUiEvent, ContextUsage } from './agui';
 import type { RunnerConfig } from './config';
 import {
+  CATALOG_REJECTED,
   LEGACY_PROTOCOL,
   SELECTION_PROTOCOL,
   type Receipt,
@@ -65,6 +66,7 @@ export class RequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -127,9 +129,11 @@ export class Client {
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
+      const text = await res.text();
       throw new RequestError(
         res.status,
-        `POST ${path} failed with ${res.status}: ${(await res.text()).slice(0, 200)}`,
+        `POST ${path} failed with ${res.status}: ${text.slice(0, 200)}`,
+        errorCode(text),
       );
     }
     return res;
@@ -182,6 +186,13 @@ export class Client {
     );
   }
 
+  // A rejected catalog can mean the agent was renamed: the next claim asks who it is.
+  private forgetIdentity() {
+    this.catalog = undefined;
+    this.username = undefined;
+    this.nextCatalogRead = Date.now() + 60_000;
+  }
+
   async claimChat(): Promise<ChatMessage | null> {
     if (this.config.selectionWrapper && !this.username) {
       const identity = await this.post('/agent-chats/claim', undefined, CHAT_CLAIM_TIMEOUT_MS, {
@@ -200,11 +211,7 @@ export class Client {
       catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined,
     ).catch((error: unknown) => {
       // A rejected advertisement must leave the next plain chat poll usable.
-      if (catalog && error instanceof RequestError && error.status === 400) {
-        this.catalog = undefined;
-        this.username = undefined;
-        this.nextCatalogRead = Date.now() + 60_000;
-      }
+      if (catalog && error instanceof RequestError && error.status === 400) this.forgetIdentity();
       throw error;
     });
     const body = (await res.json()) as { message: ChatMessage | null };
@@ -244,6 +251,20 @@ export class Client {
   ): Promise<boolean> {
     await this.refreshCatalog();
     const catalog = this.catalog;
+    try {
+      return await this.postChatHeartbeat(message, catalog);
+    } catch (error) {
+      // The catalog is what was refused. The turn still needs its lease and stop signal.
+      if (!(error instanceof RequestError && error.code === CATALOG_REJECTED)) throw error;
+      this.forgetIdentity();
+      return this.postChatHeartbeat(message);
+    }
+  }
+
+  private async postChatHeartbeat(
+    message: Pick<ChatMessage, 'id' | 'attempts' | 'usageEvents'>,
+    catalog?: Catalog,
+  ): Promise<boolean> {
     const headers = catalog ? { 'x-chat-selection': SELECTION_PROTOCOL } : undefined;
     const attempt = !catalog || message.usageEvents ? message.attempts : undefined;
     const body = catalog || attempt != null ? { ...catalog, attempt } : undefined;
@@ -262,6 +283,15 @@ export class Client {
       attempt: message.attempts,
       ...result,
     });
+  }
+}
+
+// A proxy in front of the server can answer with a body that is no JSON.
+function errorCode(body: string): string | undefined {
+  try {
+    return (JSON.parse(body) as { code?: string } | null)?.code;
+  } catch {
+    return undefined;
   }
 }
 

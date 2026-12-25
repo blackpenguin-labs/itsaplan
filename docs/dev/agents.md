@@ -316,7 +316,8 @@ running. See [Coding agent setup](../runner.md).
 
 - Agent comments do not start runs unless the target is another owner-scoped external agent
   with the same owner and the author is listed in `AGENT_OWNER_TRIGGER_USER_IDS`. The setting
-  also permits delegations to owner-scoped agents under the same conditions. See
+  also permits delegations to owner-scoped agents under the same conditions. A chain of agent runs
+  has no limit, so the list must not contain two agents that can trigger each other. See
   [self-hosting](../self-hosting.md).
 - A comment synced from a repository does not start an agent, also with a mention.
 - An agent that delegates an issue to itself, or sets itself in a member field, does not start
