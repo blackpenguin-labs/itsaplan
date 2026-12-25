@@ -71,24 +71,46 @@ async function mintToken(api: string, app: GitHubApp): Promise<InstallationToken
   return { token: body.token, refreshAt };
 }
 
-const tokens = new Map<string, { pending: Promise<InstallationToken>; refreshAt: number }>();
+interface TokenEntry {
+  pending: Promise<InstallationToken>;
+  current?: InstallationToken;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const tokens = new Map<string, TokenEntry>();
+
+function cacheKey(api: string, app: GitHubApp): string {
+  // A new encryption IV on every save isolates teams and forces key rotations to authenticate.
+  return JSON.stringify([api, app.appId, app.installationId, app.iv]);
+}
+
+export function evictInstallationToken(api: string, app: GitHubApp, token: string): void {
+  const key = cacheKey(api, app);
+  const entry = tokens.get(key);
+  // A late 401 can arrive after a refresh.
+  if (entry?.current?.token !== token) return;
+  clearTimeout(entry.timer);
+  tokens.delete(key);
+}
 
 export async function installationToken(api: string, app: GitHubApp): Promise<string> {
-  // A new encryption IV on every save isolates teams and forces key rotations to authenticate.
-  const key = JSON.stringify([api, app.appId, app.installationId, app.iv]);
+  const key = cacheKey(api, app);
   const cached = tokens.get(key);
-  if (cached && Date.now() < cached.refreshAt) return (await cached.pending).token;
+  if (cached) {
+    if (!cached.current) return (await cached.pending).token;
+    if (Date.now() < cached.current.refreshAt) return cached.current.token;
+    clearTimeout(cached.timer);
+  }
 
-  const entry = { pending: mintToken(api, app), refreshAt: Infinity };
+  const entry: TokenEntry = { pending: mintToken(api, app) };
   tokens.set(key, entry);
   const remove = () => {
     if (tokens.get(key) === entry) tokens.delete(key);
   };
   try {
-    const { token, refreshAt } = await entry.pending;
-    entry.refreshAt = refreshAt;
-    setTimeout(remove, refreshAt - Date.now()).unref();
-    return token;
+    entry.current = await entry.pending;
+    entry.timer = setTimeout(remove, entry.current.refreshAt - Date.now()).unref();
+    return entry.current.token;
   } catch (error) {
     remove();
     throw error;

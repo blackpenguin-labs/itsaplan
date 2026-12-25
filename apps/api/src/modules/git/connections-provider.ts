@@ -1,7 +1,7 @@
 import { instanceName } from '@repo/auth';
 import { HttpError } from '#shared/lib';
 import { assertPublicHttpUrl, pinnedFetch } from '#shared/net';
-import { installationToken, type GitHubApp } from './github-app';
+import { evictInstallationToken, installationToken, type GitHubApp } from './github-app';
 import {
   PROVIDER_LABEL,
   githubIssueSnapshot,
@@ -212,6 +212,8 @@ async function providerRequest(
       `${PROVIDER_LABEL[input.provider]} could not be reached. Check the provider URL and network access.`,
     );
   }
+  if (response.status === 401 && input.githubApp)
+    evictInstallationToken(api, input.githubApp, token);
   const missing = response.status === 404 && (init.method === 'DELETE' || init.allowMissing);
   const forbidden = response.status === 403 && init.allowForbidden;
   if (!response.ok && !missing && !forbidden) {

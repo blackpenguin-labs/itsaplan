@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomInt, verify } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test';
 import { encryptSecret } from '@repo/crypto';
-import { installationToken } from '../../github-app';
+import { evictInstallationToken, installationToken } from '../../github-app';
 
 describe('GitHub installation tokens', () => {
   const environment = process.env.NODE_ENV;
@@ -74,6 +74,8 @@ describe('GitHub installation tokens', () => {
     expiresAt += 3_540_000;
     const [third, fourth] = await Promise.all([get(), get()]);
     expect(third === fourth && third !== first).toBe(true);
+    evictInstallationToken(server.url.origin, app, first);
+    expect((await get()) === third).toBe(true);
     expect(requests).toHaveLength(2);
   });
 

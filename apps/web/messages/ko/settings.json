@@ -548,7 +548,7 @@
     "githubAppId": "App ID or client ID",
     "githubInstallationId": "Installation ID",
     "githubPrivateKey": "Private key (PEM)",
-    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read access to Metadata, Issues, Pull requests and, if available, Checks. Grant read and write access to Webhooks.",
+    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read-only access to Metadata, Contents, Actions and Checks. Grant read and write access to Webhooks, Issues and Pull requests.",
     "nativeTokenHint": {
       "github": "Metadata 읽기, Webhooks·Pull requests·Issues 쓰기 권한이 있는 fine-grained 토큰.",
       "gitlab": "API 권한이 있는 Personal Access Token. Maintainer 또는 Owner인 프로젝트가 표시됩니다.",

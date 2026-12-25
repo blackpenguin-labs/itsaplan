@@ -548,7 +548,7 @@
     "githubAppId": "App ID or client ID",
     "githubInstallationId": "Installation ID",
     "githubPrivateKey": "Private key (PEM)",
-    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read access to Metadata, Issues, Pull requests and, if available, Checks. Grant read and write access to Webhooks.",
+    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read-only access to Metadata, Contents, Actions and Checks. Grant read and write access to Webhooks, Issues and Pull requests.",
     "nativeTokenHint": {
       "github": "Ein Fine-grained-Token mit Lesezugriff auf Metadata und Schreibzugriff auf Webhooks, Pull requests und Issues.",
       "gitlab": "Ein persönliches Zugriffstoken mit API-Zugriff. Aufgelistet werden Projekte, in denen Sie Maintainer oder Owner sind.",

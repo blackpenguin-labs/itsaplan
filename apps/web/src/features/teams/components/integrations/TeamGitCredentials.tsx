@@ -37,7 +37,13 @@ export default function TeamGitCredentials({
       {provider === 'bitbucket' && (
         <div className="space-y-2">
           <Label htmlFor="git-provider-workspace">{t('bitbucketWorkspace')}</Label>
-          <Input id="git-provider-workspace" dir="ltr" autoComplete="off" name="workspace" />
+          <Input
+            id="git-provider-workspace"
+            dir="ltr"
+            autoComplete="off"
+            name="workspace"
+            placeholder="acme"
+          />
           <p className="text-xs text-muted-foreground">{t('bitbucketWorkspaceHint')}</p>
         </div>
       )}

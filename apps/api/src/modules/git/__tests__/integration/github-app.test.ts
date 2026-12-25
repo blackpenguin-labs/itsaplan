@@ -153,6 +153,20 @@ describe('Team GitHub App connections', () => {
     expect(responses.includes(fake.state.token)).toBe(false);
   });
 
+  it('refreshes a rejected installation token on the next request', async () => {
+    const { input, connections } = await setup();
+    const saved = await connections.post(input);
+    const repositories = connections({ connectionId: saved.data!.id }).repositories;
+    const list = () => repositories.get({ query: {} });
+
+    fake.state.token = '';
+    expect((await list()).status).toBe(400);
+    expect(fake.state.mints).toBe(1);
+    expect((await list()).status).toBe(200);
+    expect((await list()).status).toBe(200);
+    expect(fake.state.mints).toBe(2);
+  });
+
   it('rejects invalid credentials and unauthorized callers without disclosing the key', async () => {
     const { input, teamId, connections } = await setup();
     const outsider = authedApi((await signUpTestUser()).cookie);
