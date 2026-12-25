@@ -10,9 +10,8 @@ const coreFolder = join(source, '../drizzle');
 const buildFolder = join(source, '../drizzle-build');
 const migrationTimeoutMs = 30_000;
 const testTimeoutMs = migrationTimeoutMs + 5_000;
-const { when, tag } = readJournal(buildFolder).entries.find((entry) =>
-  entry.tag.endsWith('_chat_selection'),
-)!;
+const buildJournal = readJournal(buildFolder);
+const { when, tag } = buildJournal.entries.find((entry) => entry.tag.endsWith('_chat_selection'))!;
 const core = readJournal(coreFolder).entries;
 const v2Journal = {
   version: '7',
@@ -67,7 +66,10 @@ describe('chat selection migration', () => {
     if (scratch) await rm(scratch, { recursive: true, force: true });
   });
 
-  function runScript(script: string, { coreOnly = false, skipBackup = true } = {}) {
+  function runScript(
+    script: string,
+    { buildDir, skipBackup = true }: { buildDir?: string; skipBackup?: boolean } = {},
+  ) {
     return Bun.spawn([process.execPath, '--no-env-file', script], {
       env: {
         DATABASE_URL: url.toString(),
@@ -76,7 +78,7 @@ describe('chat selection migration', () => {
         PGUSER: process.env.PGUSER,
         BACKUP_DIR: scratch,
         SKIP_PRE_MIGRATION_BACKUP: skipBackup ? '1' : '0',
-        ...(coreOnly ? { BUILD_MIGRATIONS_DIR: '' } : {}),
+        BUILD_MIGRATIONS_DIR: buildDir,
       },
       stdout: 'pipe',
       stderr: 'pipe',
@@ -84,8 +86,8 @@ describe('chat selection migration', () => {
     });
   }
 
-  async function migrate(src = source, coreOnly = false) {
-    const proc = runScript(join(src, 'migrate.ts'), { coreOnly });
+  async function migrate(src = source, buildDir?: string) {
+    const proc = runScript(join(src, 'migrate.ts'), { buildDir });
     const [exit, , stderr] = await Promise.all([
       proc.exited,
       proc.stdout.text(),
@@ -134,7 +136,7 @@ describe('chat selection migration', () => {
         symlink(buildFolder, join(scratch, 'drizzle-build')),
         Bun.write(journalPath, JSON.stringify(v2Journal)),
       ]);
-      await migrate(stagedSrc, true);
+      await migrate(stagedSrc, '');
       expect((await shape(sql)).columns).toBeNull();
 
       const { hash } = readMigrationFiles({ migrationsFolder: buildFolder }).find(
@@ -219,18 +221,38 @@ describe('chat selection migration', () => {
   it(
     'rolls back only the catalog and can migrate it again',
     async () => {
-      await migrate();
+      // Drizzle skips migrations older than the latest recorded timestamp.
+      const catalog = buildJournal.entries.find((entry) => entry.tag === '0253_chat_catalog')!;
+      const entries = buildJournal.entries.filter((entry) => entry.when <= catalog.when);
+      await mkdir(join(scratch, 'meta'));
+      await Bun.write(
+        join(scratch, 'meta/_journal.json'),
+        JSON.stringify({ ...buildJournal, entries }),
+      );
+      for (const entry of entries) {
+        const file = `${entry.tag}.sql`;
+        await symlink(join(buildFolder, file), join(scratch, file));
+      }
+      await migrate(source, scratch);
+      const selection = await shape(sql);
+      for (const objects of Object.values(selection)) expect(objects).toHaveLength(1);
       const [before] = await sql`select to_regclass('agent_chat_catalog')::text as catalog`;
       expect(before.catalog).toBe('agent_chat_catalog');
-      const rollback = await Bun.file(join(buildFolder, 'rollback/0253_chat_catalog.sql')).text();
+      const rollback = await Bun.file(join(buildFolder, 'rollback', `${catalog.tag}.sql`)).text();
       await sql.unsafe(rollback).simple();
       const [after] = await sql`select to_regclass('agent_chat_catalog')::text as catalog`;
       expect(after.catalog).toBeNull();
       await expectRecorded();
-      for (const objects of Object.values(await shape(sql))) expect(objects).toHaveLength(1);
+      expect(await shape(sql)).toEqual(selection);
       await migrate();
       const [again] = await sql`select to_regclass('agent_chat_catalog')::text as catalog`;
       expect(again).toEqual(before);
+      expect(await shape(sql)).toEqual(selection);
+      const applied =
+        await sql`select created_at::text from drizzle.__build_migrations order by id`;
+      expect(applied.map((row) => row.created_at)).toEqual(
+        buildJournal.entries.map((entry) => String(entry.when)),
+      );
     },
     2 * testTimeoutMs,
   );
@@ -238,7 +260,7 @@ describe('chat selection migration', () => {
   it(
     'records the migration and preserves existing schema objects',
     async () => {
-      await migrate(source, true);
+      await migrate(source, '');
       const migration = await Bun.file(join(buildFolder, `${tag}.sql`)).text();
       await sql.unsafe(migration).simple();
       const before = await shape(sql);
