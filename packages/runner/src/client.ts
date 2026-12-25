@@ -1,6 +1,7 @@
 import type { AgUiEvent, ContextUsage } from './agui';
 import type { RunnerConfig } from './config';
 import {
+  CATALOG_REJECTED,
   LEGACY_PROTOCOL,
   SELECTION_PROTOCOL,
   type Receipt,
@@ -65,6 +66,7 @@ export class RequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -127,9 +129,11 @@ export class Client {
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
+      const text = await res.text();
       throw new RequestError(
         res.status,
-        `POST ${path} failed with ${res.status}: ${(await res.text()).slice(0, 200)}`,
+        `POST ${path} failed with ${res.status}: ${text.slice(0, 200)}`,
+        errorCode(text),
       );
     }
     return res;
@@ -251,7 +255,7 @@ export class Client {
       return await this.postChatHeartbeat(message, catalog);
     } catch (error) {
       // The catalog is what was refused. The turn still needs its lease and stop signal.
-      if (!catalog || !(error instanceof RequestError && error.status === 400)) throw error;
+      if (!(error instanceof RequestError && error.code === CATALOG_REJECTED)) throw error;
       this.forgetIdentity();
       return this.postChatHeartbeat(message);
     }
@@ -279,6 +283,15 @@ export class Client {
       attempt: message.attempts,
       ...result,
     });
+  }
+}
+
+// A proxy in front of the server can answer with a body that is no JSON.
+function errorCode(body: string): string | undefined {
+  try {
+    return (JSON.parse(body) as { code?: string } | null)?.code;
+  } catch {
+    return undefined;
   }
 }
 

@@ -76,7 +76,7 @@ import { countsExternalWork } from '../runner/external-trace';
 
 export type AgentKind = 'external' | 'internal';
 
-// Which runs an external agent's runner is served. 'project', the default: any
+// Which runs an external agent's runner is served. 'team', the default: any
 // member's runs, so an agent added to a project works for the whole team. 'owner':
 // only runs triggered by the member who created it, for a runner whose machine and
 // credentials should serve nobody else. Agents listed in AGENT_OWNER_TRIGGER_USER_IDS
