@@ -1291,6 +1291,8 @@ export const gitProviderConnection = pgTable(
     // The Bitbucket workspace of an access token, which reads that workspace and has no
     // user account. Null for a token that signs in as a user.
     workspace: text('workspace'),
+    githubAppId: text('github_app_id'),
+    githubInstallationId: text('github_installation_id'),
     ciphertext: text('ciphertext').notNull(),
     iv: text('iv').notNull(),
     authTag: text('auth_tag').notNull(),

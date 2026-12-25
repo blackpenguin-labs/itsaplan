@@ -544,6 +544,11 @@
     "nativeAskTeamManager": "請聯絡團隊所有者或管理者連線程式碼託管平臺帳號。",
     "nativeConnectHostTitle": "連線存放庫服務",
     "nativeConnectHostHint": "專案將從這個帳號中選擇存放庫。",
+    "githubApp": "GitHub App",
+    "githubAppId": "App ID or client ID",
+    "githubInstallationId": "Installation ID",
+    "githubPrivateKey": "Private key (PEM)",
+    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read access to Metadata, Issues, Pull requests and, if available, Checks. Grant read and write access to Webhooks.",
     "nativeTokenHint": {
       "github": "具有 Metadata 讀取權限，以及 Webhooks、Pull requests 和 Issues 寫入權限的細粒度權杖。",
       "gitlab": "具有 API 權限的個人存取權杖。會列出你擔任 Maintainer 或 Owner 的專案。",
