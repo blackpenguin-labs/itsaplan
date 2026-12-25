@@ -19,7 +19,7 @@ import {
   SELECTION_PROTOCOL,
   CATALOG_LIMIT,
 } from '@repo/agent-tools/chat-selection';
-import { advertise, requested } from './selection';
+import { advertise, renewCatalog, requested } from './selection';
 import { homeChatGuard } from '../home-chat';
 import {
   ChatAckResponse,
@@ -356,8 +356,11 @@ export const agentChatRoutes = new Elysia({ name: 'agent-chat', detail: { tags: 
       const { attempt, ...catalog } = body ?? {};
       const ack = await heartbeatMessage(agent.id, params.messageId, attempt);
       if (!ack) throw new HttpError(404, 'Message not found');
-      if (!ack.canceled && Object.keys(catalog).length > 0)
-        await advertise(agent, request.headers.get('x-chat-selection'), catalog);
+      if (!ack.canceled) {
+        if (Object.keys(catalog).length > 0)
+          await advertise(agent, request.headers.get('x-chat-selection'), catalog);
+        else await renewCatalog(agent.id);
+      }
       return ack;
     },
     {

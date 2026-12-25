@@ -297,6 +297,34 @@ describe('claiming chat turns with a selection wrapper', () => {
     });
   });
 
+  it('runs a selected turn whose first heartbeat catalog is refused', async () => {
+    const heartbeats: (string | null)[] = [];
+    const results: unknown[] = [];
+    globalThis.fetch = (async (input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get('x-chat-agent') === 'discover')
+        return Response.json({ message: null }, { headers: { 'x-chat-agent': exact.agent } });
+      const path = new URL(String(input)).pathname;
+      if (path === '/agent-chats/claim') return Response.json({ message: null });
+      if (path.endsWith('/result')) results.push(JSON.parse(String(init?.body)));
+      if (path.endsWith('/heartbeat')) {
+        heartbeats.push(headers.get('x-chat-selection'));
+        // The agent was renamed on the server since the claim.
+        if (headers.has('x-chat-selection'))
+          return new Response('Invalid chat catalog', { status: 400 });
+      }
+      return Response.json({ canceled: false });
+    }) as typeof fetch;
+    const cfg = config(await wrapper('renamed', ack));
+    const client = await pollingClient(cfg);
+
+    await answer(cfg, client, message(), new AbortController());
+
+    expect(heartbeats).toEqual(['selection-v2', null]);
+    expect(results).toEqual([expect.objectContaining({ status: 'success' })]);
+    expect(client.chatCatalog()).toBeUndefined();
+  });
+
   it('uses the discovered username and keeps the log label', async () => {
     const cfg = { ...config(await wrapper('label', ack)), name: 'planner' };
     const sent = claims(null, { message: null }, 'agent-a-second');

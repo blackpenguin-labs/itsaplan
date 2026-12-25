@@ -1,5 +1,5 @@
 import { agentChatCatalog, db } from '@repo/db';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import {
   CATALOG_LIMIT,
   LEGACY_PROTOCOL,
@@ -39,6 +39,20 @@ export async function advertise(
     .values({ agentId: agent.id, catalog, expiresAt })
     .onConflictDoUpdate({ target: agentChatCatalog.agentId, set: { catalog, expiresAt } });
   return { version: catalog.models.length ? 2 : 0, catalog };
+}
+
+// An older runner heartbeats without a catalog, so the one its claim stored is kept. Its
+// heartbeats are as far apart as the catalog lasts, hence the grace after expiry.
+export async function renewCatalog(agentId: number) {
+  await db
+    .update(agentChatCatalog)
+    .set({ expiresAt })
+    .where(
+      and(
+        eq(agentChatCatalog.agentId, agentId),
+        gt(agentChatCatalog.expiresAt, sql`now() - interval '60 seconds'`),
+      ),
+    );
 }
 
 // Keep the reset target immutable even if a different catalog arrives during the turn.

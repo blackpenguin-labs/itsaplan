@@ -194,6 +194,20 @@ describe('chat selection', () => {
     expect(await home()).toBeNull();
   });
 
+  it('keeps the catalog through the bodiless heartbeats of an older runner', async () => {
+    const { apiKey, asOwner, agent, asRunner } = await setup();
+    await claim(apiKey, 'selection-v2');
+    const sent = await sendSelected(asOwner, agent.id, exact);
+    await claim(apiKey, 'selection-v2');
+    const beat = asRunner['agent-chats']({ messageId: sent.data!.messageId }).heartbeat;
+    const home = async () => (await asOwner['ai-agents'].get()).data![0].chatSelection;
+    for (const body of [undefined, { attempt: 1 }]) {
+      await db.update(agentChatCatalog).set({ expiresAt: new Date(Date.now() - 5_000) });
+      expect((await beat.post(body)).status).toBe(200);
+      expect(await home()).toEqual({ default: catalog.default, models: catalog.models });
+    }
+  });
+
   it('fails a queued turn before execution if the runner no longer offers the choice', async () => {
     const { apiKey, asOwner, agent } = await setup();
     for (const choice of [exact, { version: 2, agent: exact.agent, mode: 'reset' }]) {

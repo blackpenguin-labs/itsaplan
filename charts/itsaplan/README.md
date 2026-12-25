@@ -186,41 +186,41 @@ god mode, under **License**.
 
 ### API
 
-| Key                                   | Description                                               | Default                          |
-|---------------------------------------|-----------------------------------------------------------|----------------------------------|
-| `api.replicaCount`                    | Number of API replicas                                    | `1`                              |
-| `api.port`                            | Container port                                            | `3000`                           |
-| `api.image.repository`                | Image repository                                          | `ghcr.io/croffasia/itsaplan-api` |
-| `api.image.tag`                       | Image tag (defaults to `appVersion`)                      | `""`                             |
-| `api.image.pullPolicy`                | Image pull policy                                         | `IfNotPresent`                   |
-| `api.internalUrl`                     | Override internal API URL for inter-service communication | `""`                             |
-| `api.env.API_URL`                     | Public API origin                                         | `""`                             |
-| `api.env.APP_URL`                     | Public web origin                                         | `""`                             |
-| `api.env.COOKIE_DOMAIN`               | Cookie domain override                                    | (unset)                          |
-| `api.env.CLIENT_IP_HEADER`            | Header the client IP for the rate limit is read from      | (unset, `X-Forwarded-For`)       |
-| `api.env.TRUSTED_PROXIES`             | Proxies skipped in an `X-Forwarded-For` chain (CSV)       | (unset)                          |
-| `api.env.GIT_WEBHOOK_BASE_URL`        | Public origin for incoming Git webhooks                   | (unset, uses `API_URL`)          |
-| `api.env.AGENT_OWNER_TRIGGER_USER_IDS` | Agent user IDs allowed to start owner-scoped agents of the same owner (CSV) | (unset) |
-| `api.env.SSRF_ALLOWED_HOSTS`          | Hosts trusted though they resolve privately (CSV)         | (unset)                          |
-| `api.env.WEB_PUSH_VAPID_PUBLIC_KEY`   | Web Push VAPID public key (api and worker)                | (unset, push off)                |
-| `api.env.WEB_PUSH_SUBJECT`            | Web Push contact, `mailto:` or `https:` (api and worker)  | (unset, push off)                |
-| `api.env.S3_BUCKET`                   | S3 bucket name                                            | `""`                             |
-| `api.env.S3_REGION`                   | S3 region                                                 | `us-east-1`                      |
-| `api.env.S3_FORCE_PATH_STYLE`         | S3 path-style access                                      | `"true"`                         |
-| `api.env.TELEMETRY_DISABLED`          | Disable telemetry                                         | `"1"`                            |
-| `api.resources`                       | CPU/memory requests and limits                            | `{}`                             |
-| `api.nodeSelector`                    | Node selector                                             | `{}`                             |
-| `api.tolerations`                     | Tolerations                                               | `[]`                             |
-| `api.affinity`                        | Affinity                                                  | `{}`                             |
-| `api.healthcheck.path`                | Health check path                                         | `/`                              |
-| `api.healthcheck.initialDelaySeconds` | Readiness probe initial delay                             | `60`                             |
-| `api.healthcheck.periodSeconds`       | Probe period                                              | `15`                             |
-| `api.healthcheck.timeoutSeconds`      | Probe timeout                                             | `5`                              |
-| `api.healthcheck.failureThreshold`    | Probe failure threshold                                   | `5`                              |
-| `api.backups.persistence.enabled`     | Keep the pre-migration dump on a volume                   | `false`                          |
-| `api.backups.persistence.size`        | Backup volume size                                        | `10Gi`                           |
-| `api.backups.persistence.storageClass` | Backup volume storage class                              | `""`                             |
-| `api.backups.persistence.accessMode`  | Backup volume access mode                                 | `ReadWriteOnce`                  |
+| Key                                    | Description                                               | Default                          |
+|----------------------------------------|-----------------------------------------------------------|----------------------------------|
+| `api.replicaCount`                     | Number of API replicas                                    | `1`                              |
+| `api.port`                             | Container port                                            | `3000`                           |
+| `api.image.repository`                 | Image repository                                          | `ghcr.io/croffasia/itsaplan-api` |
+| `api.image.tag`                        | Image tag (defaults to `appVersion`)                      | `""`                             |
+| `api.image.pullPolicy`                 | Image pull policy                                         | `IfNotPresent`                   |
+| `api.internalUrl`                      | Override internal API URL for inter-service communication | `""`                             |
+| `api.env.API_URL`                      | Public API origin                                         | `""`                             |
+| `api.env.APP_URL`                      | Public web origin                                         | `""`                             |
+| `api.env.COOKIE_DOMAIN`                | Cookie domain override                                    | (unset)                          |
+| `api.env.CLIENT_IP_HEADER`             | Header the client IP for the rate limit is read from      | (unset, `X-Forwarded-For`)       |
+| `api.env.TRUSTED_PROXIES`              | Proxies skipped in an `X-Forwarded-For` chain (CSV)       | (unset)                          |
+| `api.env.GIT_WEBHOOK_BASE_URL`         | Public origin for incoming Git webhooks                   | (unset, uses `API_URL`)          |
+| `api.env.AGENT_OWNER_TRIGGER_USER_IDS` | Agent user IDs allowed to start owner-scoped agents (CSV) | (unset)                          |
+| `api.env.SSRF_ALLOWED_HOSTS`           | Hosts trusted though they resolve privately (CSV)         | (unset)                          |
+| `api.env.WEB_PUSH_VAPID_PUBLIC_KEY`    | Web Push VAPID public key (api and worker)                | (unset, push off)                |
+| `api.env.WEB_PUSH_SUBJECT`             | Web Push contact, `mailto:` or `https:` (api and worker)  | (unset, push off)                |
+| `api.env.S3_BUCKET`                    | S3 bucket name                                            | `""`                             |
+| `api.env.S3_REGION`                    | S3 region                                                 | `us-east-1`                      |
+| `api.env.S3_FORCE_PATH_STYLE`          | S3 path-style access                                      | `"true"`                         |
+| `api.env.TELEMETRY_DISABLED`           | Disable telemetry                                         | `"1"`                            |
+| `api.resources`                        | CPU/memory requests and limits                            | `{}`                             |
+| `api.nodeSelector`                     | Node selector                                             | `{}`                             |
+| `api.tolerations`                      | Tolerations                                               | `[]`                             |
+| `api.affinity`                         | Affinity                                                  | `{}`                             |
+| `api.healthcheck.path`                 | Health check path                                         | `/`                              |
+| `api.healthcheck.initialDelaySeconds`  | Readiness probe initial delay                             | `60`                             |
+| `api.healthcheck.periodSeconds`        | Probe period                                              | `15`                             |
+| `api.healthcheck.timeoutSeconds`       | Probe timeout                                             | `5`                              |
+| `api.healthcheck.failureThreshold`     | Probe failure threshold                                   | `5`                              |
+| `api.backups.persistence.enabled`      | Keep the pre-migration dump on a volume                   | `false`                          |
+| `api.backups.persistence.size`         | Backup volume size                                        | `10Gi`                           |
+| `api.backups.persistence.storageClass` | Backup volume storage class                               | `""`                             |
+| `api.backups.persistence.accessMode`   | Backup volume access mode                                 | `ReadWriteOnce`                  |
 
 ### Web
 
