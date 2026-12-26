@@ -6,6 +6,8 @@ import { signUpTestUser } from '#tests/helpers/auth';
 import { resetDb } from '#tests/helpers/db';
 import { createAgent } from '#tests/helpers/agents';
 import { setTestJobSettings } from '#tests/helpers/jobs';
+import { getRunnerAgent } from '../../../runner/service';
+import { renewCatalog } from '../../selection';
 
 // A member may pick the model and effort for one chat turn. Only a runner that advertised
 // the selection protocol on its authenticated claim gets such a turn, and the turn only
@@ -234,6 +236,25 @@ describe('chat selection', () => {
     await db.update(agentChatCatalog).set({ expiresAt });
 
     expect((await beat.post()).status).toBe(200);
+
+    expect((await db.select().from(agentChatCatalog))[0].expiresAt).toEqual(expiresAt);
+  });
+
+  it('skips renewal when the agent was renamed after the runner lookup', async () => {
+    const { apiKey, asOwner, agent } = await setup();
+    expect((await claim(apiKey, 'selection-v2')).status).toBe(200);
+    const runner = await getRunnerAgent(agent.userId);
+    expect(runner?.username).toBe(catalog.agent);
+
+    const renamed = await asOwner
+      .teams({ teamId: agent.teamId })
+      ['ai-agents']({ agentId: agent.id })
+      .patch({ username: 'agent-b' });
+    expect(renamed.status).toBe(200);
+    const expiresAt = new Date(Date.now() + 5_000);
+    await db.update(agentChatCatalog).set({ expiresAt });
+
+    await renewCatalog(runner!);
 
     expect((await db.select().from(agentChatCatalog))[0].expiresAt).toEqual(expiresAt);
   });
