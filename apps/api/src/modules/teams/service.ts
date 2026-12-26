@@ -26,6 +26,7 @@ import {
   user,
   workspace,
   workspaceManager,
+  type DbExecutor,
 } from '@repo/db';
 import { and, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { HttpError, iso } from '#shared/lib';
@@ -51,6 +52,7 @@ import {
   type MemberRole,
   type MemberSource,
 } from '#modules/members/service';
+import { lockAssignableRoles } from '#modules/roles/service';
 import { getStats, type StatsDto } from '#modules/analytics/service';
 import { teamSkillObjectKeys } from '#modules/agents/skills/service';
 import {
@@ -427,14 +429,21 @@ export interface TeamProjectDefaults {
   defaultAgentRoles: { agentId: number; roleId: number }[];
 }
 
-export async function getTeamProjectDefaults(teamId: number): Promise<TeamProjectDefaults> {
-  const [row] = await db
+// An agent with a chosen role is stored in team.defaultAgentRoles alone. A build that does
+// not know that column reads only team.defaultAgentIds, and would add the agent on the
+// default role.
+export async function getTeamProjectDefaults(
+  teamId: number,
+  executor: DbExecutor = db,
+): Promise<TeamProjectDefaults> {
+  const [row] = await executor
     .select({ defaultAgentIds: team.defaultAgentIds, defaultAgentRoles: team.defaultAgentRoles })
     .from(team)
     .where(eq(team.id, teamId));
-  const ids = row?.defaultAgentIds ?? [];
+  const withRole = row?.defaultAgentRoles.map((one) => one.agentId) ?? [];
+  const ids = [...new Set([...(row?.defaultAgentIds ?? []), ...withRole])];
   if (!ids.length) return { defaultAgentIds: [], defaultAgentRoles: [] };
-  const agents = await db
+  const agents = await executor
     .select({ id: aiAgent.id })
     .from(aiAgent)
     .where(and(eq(aiAgent.teamId, teamId), inArray(aiAgent.id, ids)));
@@ -471,18 +480,8 @@ export async function setTeamProjectDefaults(
     if (roleIds.length) {
       // Locks the roles before the team, as deleteRole does, so a role deleted at the same
       // time is refused here or cleared there.
-      const roles = await tx
-        .select({ id: teamRole.id })
-        .from(teamRole)
-        .where(
-          and(
-            inArray(teamRole.id, roleIds),
-            or(isNull(teamRole.teamId), eq(teamRole.teamId, teamId)),
-          ),
-        )
-        .orderBy(teamRole.id)
-        .for('key share');
-      if (roles.length !== roleIds.length)
+      const roles = await lockAssignableRoles(tx, teamId, roleIds);
+      if (roles.size !== roleIds.length)
         throw new HttpError(400, 'Every role must be one the team can assign');
     }
     const [current] = await tx
@@ -490,14 +489,15 @@ export async function setTeamProjectDefaults(
       .from(team)
       .where(eq(team.id, teamId))
       .for('no key update');
-    const defaults = {
-      defaultAgentIds: ids,
-      defaultAgentRoles: (chosen ?? current?.defaultAgentRoles ?? []).filter((one) =>
-        ids.includes(one.agentId),
-      ),
-    };
-    await tx.update(team).set(defaults).where(eq(team.id, teamId));
-    return defaults;
+    const roles = (chosen ?? current?.defaultAgentRoles ?? []).filter((one) =>
+      ids.includes(one.agentId),
+    );
+    const withRole = new Set(roles.map((one) => one.agentId));
+    await tx
+      .update(team)
+      .set({ defaultAgentIds: ids.filter((id) => !withRole.has(id)), defaultAgentRoles: roles })
+      .where(eq(team.id, teamId));
+    return { defaultAgentIds: ids, defaultAgentRoles: roles };
   });
 }
 

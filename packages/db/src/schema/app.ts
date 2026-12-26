@@ -150,7 +150,7 @@ export const team = pgTable(
     // project keeping cycles of its own. The two kinds never run in one team at once.
     teamCycles: boolean('team_cycles').notNull().default(false),
     defaultAgentIds: jsonb('default_agent_ids').$type<number[]>().notNull().default([]),
-    // The roles chosen for default agents. One without an entry joins on the default role.
+    // The default agents with a chosen role. defaultAgentIds holds only the others.
     defaultAgentRoles: jsonb('default_agent_roles')
       .$type<{ agentId: number; roleId: number }[]>()
       .notNull()

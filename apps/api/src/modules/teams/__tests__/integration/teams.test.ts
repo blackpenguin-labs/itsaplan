@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, team, teamRole } from '@repo/db';
 import {
   api as anonApi,
@@ -162,12 +162,116 @@ describe('teams', () => {
       const { teamId, reader, plain, role, newProject } = await setupRoles();
       await db.delete(teamRole).where(eq(teamRole.id, role.id));
       const [row] = await db.select().from(team).where(eq(team.id, teamId));
-      expect(row.defaultAgentIds).toContain(reader.id);
+      expect(row.defaultAgentRoles).toEqual([{ agentId: reader.id, roleId: role.id }]);
 
       const member = await newProject('NEW');
       expect(member(reader.userId)).toBeUndefined();
       expect(member(plain.userId)).toBeDefined();
     });
+
+    // A build without default_agent_roles adds every agent in default_agent_ids on the
+    // default role.
+    it('stores an agent with a chosen role outside default_agent_ids', async () => {
+      const { teamId, reader, plain, role, defaults, newProject } = await setupRoles();
+      const stored = async () =>
+        (await db.select().from(team).where(eq(team.id, teamId)))[0].defaultAgentIds;
+      expect(await stored()).toEqual([plain.id]);
+
+      await defaults.patch({ defaultAgentIds: [reader.id, plain.id] });
+      expect(await stored()).toEqual([plain.id]);
+
+      // Such a build may also have added the agent to the list itself.
+      await db
+        .update(team)
+        .set({ defaultAgentIds: [reader.id, plain.id] })
+        .where(eq(team.id, teamId));
+      expect((await defaults.get()).data?.defaultAgentIds).toEqual([reader.id, plain.id]);
+      const member = await newProject('NEW');
+      expect(member(reader.userId)?.roleId).toBe(role.id);
+
+      await defaults.patch({ defaultAgentIds: [reader.id, plain.id], defaultAgentRoles: [] });
+      expect(await stored()).toEqual([reader.id, plain.id]);
+    });
+
+    for (const fromTemplate of [false, true]) {
+      const source = fromTemplate ? 'a template' : 'scratch';
+      it(`keeps a role from deletion while a project from ${source} takes it`, async () => {
+        const { owner, teamId, reader, role } = await setupRoles();
+        const workspaceId = await ownWorkspaceId(owner.api);
+        const src = (await owner.api.projects({ projectKey: 'SRC' }).get()).data!;
+        const template = await owner.api
+          .workspaces({ workspaceId })
+          ['project-templates'].post({ projectId: src.project.id, name: 'Template' });
+        expect(template.status).toBe(201);
+
+        const requests = await db.transaction(async (tx) => {
+          // Holds the creation after it has inserted the agent and before it commits.
+          await tx.execute(sql`LOCK TABLE project_column IN SHARE MODE`);
+          const waitForBlock = async (blocker?: number) => {
+            for (let n = 0; n < 200; n++) {
+              const [row] = await tx.execute(sql`
+                SELECT pid FROM pg_locks WHERE NOT granted
+                  AND coalesce(${blocker ?? null}::int, pg_backend_pid()) = ANY(pg_blocking_pids(pid))
+              `);
+              if (row) return Number(row.pid);
+              await Bun.sleep(10);
+            }
+            throw new Error('Expected a blocked request');
+          };
+          const creating = owner.api.teams({ teamId }).projects.post({
+            key: 'NEW',
+            name: 'New',
+            ...(fromTemplate && { templateId: template.data!.id }),
+          });
+          const pid = await waitForBlock();
+          const deleting = owner.api.teams({ teamId }).roles({ roleId: role.id }).delete();
+          await waitForBlock(pid);
+          return { creating, deleting };
+        });
+        const [created, deleted] = await Promise.all([requests.creating, requests.deleting]);
+
+        expect(created.status).toBe(201);
+        expect(deleted.status).toBe(400);
+        const members = await owner.api.projects({ projectKey: 'NEW' }).members.get();
+        expect(members.data!.items.find((one) => one.userId === reader.userId)?.roleId).toBe(
+          role.id,
+        );
+      });
+
+      it(`leaves the agent out of a project from ${source} while its role is deleted`, async () => {
+        const { owner, teamId, reader, plain, role } = await setupRoles();
+        const workspaceId = await ownWorkspaceId(owner.api);
+        const src = (await owner.api.projects({ projectKey: 'SRC' }).get()).data!;
+        const template = await owner.api
+          .workspaces({ workspaceId })
+          ['project-templates'].post({ projectId: src.project.id, name: 'Template' });
+
+        const creating = await db.transaction(async (tx) => {
+          await tx.delete(teamRole).where(eq(teamRole.id, role.id));
+          const request = owner.api.teams({ teamId }).projects.post({
+            key: 'NEW',
+            name: 'New',
+            ...(fromTemplate && { templateId: template.data!.id }),
+          });
+          for (let n = 0; ; n++) {
+            const [row] = await tx.execute(sql`
+              SELECT pid FROM pg_locks WHERE NOT granted
+                AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            `);
+            if (row) break;
+            if (n === 200) throw new Error('Expected a blocked request');
+            await Bun.sleep(10);
+          }
+          return { request };
+        });
+
+        expect((await creating.request).status).toBe(201);
+        const members = await owner.api.projects({ projectKey: 'NEW' }).members.get();
+        const userIds = members.data!.items.map((one) => one.userId);
+        expect(userIds).toContain(plain.userId);
+        expect(userIds).not.toContain(reader.userId);
+      });
+    }
 
     it('refuses roles the team cannot assign and roles of other agents', async () => {
       const { reader, plain, role, defaults } = await setupRoles();
@@ -189,7 +293,7 @@ describe('teams', () => {
           { agentId: reader.id, roleId: role.id },
         ]),
       ).toBe(400);
-      expect((await defaults.get()).data?.defaultAgentIds).toEqual([reader.id, plain.id]);
+      expect((await defaults.get()).data?.defaultAgentIds).toEqual([plain.id, reader.id]);
     });
 
     it('keeps the source agents when copying a project', async () => {

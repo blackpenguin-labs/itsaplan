@@ -10,6 +10,7 @@ import type { ConfiguredTool } from '@/lib/api/endpoints/agentTools';
 import teams from '../../../../../messages/en/teams.json';
 import common from '../../../../../messages/en/common.json';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { qk } from '@/services/queryKeys';
 import { AgentSectionProvider } from '../../context/agentSection';
 
 // The sheet also opens for the test chat. It offers saving only to a viewer who may
@@ -99,6 +100,7 @@ async function render(row: AiAgent, edit = true) {
       </QueryClientProvider>,
     ),
   );
+  return client;
 }
 
 const saveButton = () =>
@@ -418,6 +420,48 @@ describe('AgentSheetForm', () => {
     assert.deepEqual(writes, [
       { defaultAgentIds: [5], defaultAgentRoles: [{ agentId: 5, roleId: 7 }] },
     ]);
+  });
+
+  it('leaves a role someone else changed meanwhile when another field is saved', async () => {
+    const requests: string[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [
+        { id: 7, name: 'Read only' },
+        { id: 8, name: 'Triage only' },
+      ],
+      '/project-defaults': {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 7 }],
+      },
+      '/ai-agents/4': { ...agent(true), kind: 'external' },
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method && init.method !== 'GET') requests.push(`${init.method} ${String(input)}`);
+        return served(input, init);
+      },
+    });
+
+    const client = await render({ ...agent(true), kind: 'external' });
+    await openSection(teams.agents.projectsHint);
+    await waitForText('Read only');
+    await act(async () =>
+      client.setQueryData(qk.teamProjectDefaults(1), {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 8 }],
+      }),
+    );
+    // The query cache notifies the form on a later tick.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+
+    await act(async () => (saveButton() as HTMLButtonElement).click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    assert.equal(document.querySelector('#agent-new-projects-role')?.textContent, 'Triage only');
+    assert.ok(requests.some((one) => one.endsWith('/ai-agents/4')));
+    assert.ok(!requests.some((one) => one.endsWith('/project-defaults')));
   });
 });
 

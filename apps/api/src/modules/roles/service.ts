@@ -1,5 +1,14 @@
-import { db, team, teamRole, projectMember, aiAgent, teamInvite, scimGroupMapping } from '@repo/db';
-import { and, asc, count, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import {
+  db,
+  team,
+  teamRole,
+  projectMember,
+  aiAgent,
+  teamInvite,
+  scimGroupMapping,
+  type DbExecutor,
+} from '@repo/db';
+import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { HttpError, iso } from '#shared/lib';
 import {
   PERMISSION_ACTIONS,
@@ -98,17 +107,36 @@ export async function getRole(teamId: number | null, roleId: number): Promise<Ro
 }
 
 // A role a member of the team's projects may be put on: the team's own or a system role.
-export async function getAssignableRole(teamId: number, roleId: number): Promise<RoleRow | null> {
-  const rows = await db
+export async function getAssignableRole(
+  teamId: number,
+  roleId: number,
+  executor: DbExecutor = db,
+): Promise<RoleRow | null> {
+  const rows = await executor
     .select()
     .from(teamRole)
     .where(and(assignableBy(teamId), eq(teamRole.id, roleId)));
   return rows[0] ? mapRole(rows[0]) : null;
 }
 
+// Which of the roles the team assigns, each kept from deletion until the transaction ends.
+export async function lockAssignableRoles(
+  tx: DbExecutor,
+  teamId: number,
+  roleIds: number[],
+): Promise<Set<number>> {
+  const rows = await tx
+    .select({ id: teamRole.id })
+    .from(teamRole)
+    .where(and(assignableBy(teamId), inArray(teamRole.id, roleIds)))
+    .orderBy(asc(teamRole.id))
+    .for('key share');
+  return new Set(rows.map((row) => row.id));
+}
+
 // The role a member joins on when the caller picks none: the default system role.
-export async function getDefaultRoleId(): Promise<number | null> {
-  const rows = await db
+export async function getDefaultRoleId(executor: DbExecutor = db): Promise<number | null> {
+  const rows = await executor
     .select({ id: teamRole.id })
     .from(teamRole)
     .where(and(isNull(teamRole.teamId), eq(teamRole.isDefault, true)));
@@ -182,25 +210,28 @@ export interface RoleUsage {
   groups: number;
 }
 
-export async function getRoleUsage(roleId: number): Promise<RoleUsage> {
+export async function getRoleUsage(roleId: number, executor: DbExecutor = db): Promise<RoleUsage> {
   const [members, agents, invites, groups] = await Promise.all([
-    db
+    executor
       .select({ n: count() })
       .from(projectMember)
       // An agent's bot user holds a project_member row like a person does; it is
       // counted as an agent instead. Same agent test as listMembers.
       .leftJoin(aiAgent, eq(aiAgent.userId, projectMember.userId))
       .where(and(eq(projectMember.roleId, roleId), isNull(aiAgent.id))),
-    db
+    executor
       .select({ n: count() })
       .from(projectMember)
       .innerJoin(aiAgent, eq(aiAgent.userId, projectMember.userId))
       .where(eq(projectMember.roleId, roleId)),
-    db
+    executor
       .select({ n: count() })
       .from(teamInvite)
       .where(and(eq(teamInvite.roleId, roleId), eq(teamInvite.status, 'pending'))),
-    db.select({ n: count() }).from(scimGroupMapping).where(eq(scimGroupMapping.roleId, roleId)),
+    executor
+      .select({ n: count() })
+      .from(scimGroupMapping)
+      .where(eq(scimGroupMapping.roleId, roleId)),
   ]);
   return {
     members: members[0].n,
@@ -210,7 +241,7 @@ export async function getRoleUsage(roleId: number): Promise<RoleUsage> {
   };
 }
 
-export function isRoleInUse(usage: RoleUsage): boolean {
+function isRoleInUse(usage: RoleUsage): boolean {
   return usage.members + usage.agents + usage.invites + usage.groups > 0;
 }
 
@@ -219,29 +250,50 @@ export function isRoleInUse(usage: RoleUsage): boolean {
 // one transaction, so nothing is left with a dangling role. A mapping left behind
 // would be nulled by its foreign key, and the next SCIM sync would silently move the
 // members it provisions onto the default role. The caller guards against deleting
-// the default role and supplies the target whenever the role is in use.
+// the default role. A system role in use is refused, with or without a target.
 export async function deleteRole(
   teamId: number | null,
   roleId: number,
-  targetRoleId: number | null,
+  targetRoleId?: number,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx
-      .update(projectMember)
-      .set({ roleId: targetRoleId })
-      .where(eq(projectMember.roleId, roleId));
-    await tx
-      .update(teamInvite)
-      .set({ roleId: targetRoleId })
-      .where(and(eq(teamInvite.roleId, roleId), eq(teamInvite.status, 'pending')));
-    await tx
-      .update(scimGroupMapping)
-      .set({ roleId: targetRoleId })
-      .where(eq(scimGroupMapping.roleId, roleId));
-    await tx.delete(teamRole).where(and(ownedBy(teamId), eq(teamRole.id, roleId)));
+    // Waits for a transaction that is putting a member on the role, so the usage counts it.
+    const [locked] = await tx
+      .select({ id: teamRole.id })
+      .from(teamRole)
+      .where(and(ownedBy(teamId), eq(teamRole.id, roleId)))
+      .for('update');
+    if (!locked) throw new HttpError(404, 'Role not found');
+    if (isRoleInUse(await getRoleUsage(roleId, tx))) {
+      if (teamId === null) throw new HttpError(409, 'This role is in use');
+      if (targetRoleId === undefined) {
+        throw new HttpError(
+          400,
+          'This role is in use. Pass targetRoleId to move its members, agents, pending invites and group mappings to another role.',
+        );
+      }
+      if (targetRoleId === roleId) {
+        throw new HttpError(400, 'Move to a role other than the one being deleted');
+      }
+      const target = await getAssignableRole(teamId, targetRoleId, tx);
+      if (!target) throw new HttpError(404, 'Target role not found');
+      await tx
+        .update(projectMember)
+        .set({ roleId: target.id })
+        .where(eq(projectMember.roleId, roleId));
+      await tx
+        .update(teamInvite)
+        .set({ roleId: target.id })
+        .where(and(eq(teamInvite.roleId, roleId), eq(teamInvite.status, 'pending')));
+      await tx
+        .update(scimGroupMapping)
+        .set({ roleId: target.id })
+        .where(eq(scimGroupMapping.roleId, roleId));
+    }
+    await tx.delete(teamRole).where(eq(teamRole.id, roleId));
     // A default agent set to the role stops joining new projects, since any other role may
-    // grant it more. Runs after the delete, which waits for a setTeamProjectDefaults that
-    // is choosing the role.
+    // grant it more. Runs under the role lock, which waits for a setTeamProjectDefaults
+    // that is choosing the role.
     const teams = await tx
       .select({ id: team.id, ids: team.defaultAgentIds, roles: team.defaultAgentRoles })
       .from(team)
