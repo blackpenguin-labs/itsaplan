@@ -19,6 +19,7 @@ import {
 import type { MemberKind, MemberListParams } from '@/lib/api/endpoints/members';
 import { getInviteSearch } from '@/lib/api/endpoints/settings';
 import {
+  type TeamProjectDefaults,
   type TeamProjectListParams,
   type Team,
   type TeamRole,
@@ -164,7 +165,7 @@ export function useUpdateTeamProjectDefaults(teamId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: teamProjectDefaultsMutationKey(teamId),
-    mutationFn: (defaultAgentIds: number[]) => updateTeamProjectDefaults(teamId, defaultAgentIds),
+    mutationFn: (defaults: TeamProjectDefaults) => updateTeamProjectDefaults(teamId, defaults),
     onSuccess: (defaults) => {
       qc.setQueryData(qk.teamProjectDefaults(teamId), defaults);
       void qc.invalidateQueries({ queryKey: qk.workspaceAiAgents });

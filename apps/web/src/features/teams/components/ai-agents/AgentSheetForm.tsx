@@ -41,6 +41,7 @@ import {
   toUpdatePatch,
   type AgentFormValue,
 } from '../../utils/agentForm';
+import { agentDefaultRole, withAgentDefault } from '../../utils/agentDefaults';
 import { useTranslations } from 'next-intl';
 
 // The Edit tab of the agent sheet, used for both create and edit. With no agent it
@@ -85,8 +86,7 @@ export function AgentSheetForm({
   const projects = useTeamProjectOptionsQuery(teamId).data ?? [];
   const teamRole = useTeam(teamId)?.role;
   const canEditDefaults = teamRole != null && teamRole !== 'member';
-  const defaultIds = useTeamProjectDefaultsQuery(canEditDefaults ? teamId : null).data
-    ?.defaultAgentIds;
+  const defaults = useTeamProjectDefaultsQuery(canEditDefaults ? teamId : null).data;
   const updateDefaults = useUpdateTeamProjectDefaults(teamId);
   const toolsQuery = useAgentToolsQuery(teamId);
   const catalogQuery = useIntegrationCatalogQuery(teamId);
@@ -148,20 +148,25 @@ export function AgentSheetForm({
   }, [agentToolsQuery.data, toolIds]);
   const selectedTools = toolIds ?? [];
 
-  // Whether the agent joins new projects, seeded from the team's defaults once they load.
-  const [joinsNewProjects, setJoinsNewProjects] = useState<boolean | null>(isCreate ? false : null);
-  useEffect(() => {
-    if (agent && defaultIds && joinsNewProjects === null) {
-      setJoinsNewProjects(defaultIds.includes(agent.id));
-    }
-  }, [agent, defaultIds, joinsNewProjects]);
+  // Whether the agent joins new projects and on which role (null is the default role). Only
+  // the viewer's edits are state, so a save does not write back a value someone else changed.
+  const [joinsEdit, setJoinsEdit] = useState<boolean>();
+  const [roleEdit, setRoleEdit] = useState<number | null>();
+  const savedJoins = agent != null && (defaults?.defaultAgentIds.includes(agent.id) ?? false);
+  const savedRoleId = agent && defaults ? agentDefaultRole(defaults, agent.id) : null;
+  const joinsNewProjects = joinsEdit ?? savedJoins;
+  const newProjectsRoleId = roleEdit === undefined ? savedRoleId : roleEdit;
 
   async function saveJoinsNewProjects(agentId: number) {
-    if (!defaultIds || joinsNewProjects === null) return;
-    if (joinsNewProjects === defaultIds.includes(agentId)) return;
-    await updateDefaults.mutateAsync(
-      joinsNewProjects ? [...defaultIds, agentId] : defaultIds.filter((id) => id !== agentId),
-    );
+    if (!defaults) return;
+    const roleKept = !joinsNewProjects || newProjectsRoleId === savedRoleId;
+    if (!roleKept || joinsNewProjects !== savedJoins) {
+      await updateDefaults.mutateAsync(
+        withAgentDefault(defaults, agentId, joinsNewProjects, newProjectsRoleId),
+      );
+    }
+    setJoinsEdit(undefined);
+    setRoleEdit(undefined);
   }
 
   function merge(patch: Partial<AgentFormValue>) {
@@ -263,8 +268,10 @@ export function AgentSheetForm({
       toolsBadge={countBadge(selectedTools.length, toolsLibrary.length)}
       revealedKey={revealedKey}
       onRevealedKey={setRevealedKey}
-      joinsNewProjects={joinsNewProjects ?? false}
-      onJoinsNewProjectsChange={canEditDefaults ? setJoinsNewProjects : undefined}
+      joinsNewProjects={joinsNewProjects}
+      onJoinsNewProjectsChange={canEditDefaults ? setJoinsEdit : undefined}
+      newProjectsRoleId={newProjectsRoleId}
+      onNewProjectsRoleIdChange={setRoleEdit}
     />
   );
 

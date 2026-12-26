@@ -285,14 +285,13 @@ export async function createProjectFromTemplate(
   const row = await requireTemplate(await teamTemplatesWhere(teamId), templateId);
   const ownerTeam = await targetTeam(userId, teamId);
   const defaults = await getProjectDefaults();
-  const agentMembers = await defaultAgentMembers(ownerTeam);
-  const { project } = await db.transaction((tx) =>
+  const { project } = await db.transaction(async (tx) =>
     insertSnapshotProject(tx, row.snapshot as ProjectSnapshot, {
       team: ownerTeam,
       input,
       ownerId: userId,
       mcpEnabled: defaults.mcpEnabled,
-      agentMembers,
+      agentMembers: await defaultAgentMembers(tx, ownerTeam.id),
       sameTeam: false,
     }),
   );

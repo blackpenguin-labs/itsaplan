@@ -44,10 +44,10 @@ import { lockedWorkspaceIds } from '#shared/workspace-locks';
 import { projectAccess, workspaceRoleGrant, type AccessVia } from '#shared/workspace-roles';
 import { toMemberContext, type MemberRole } from '#modules/members/service';
 import { projectGrants } from '#modules/workspaces/service';
-import { assertSeatFree } from '#modules/teams/service';
+import { assertSeatFree, getTeamProjectDefaults } from '#modules/teams/service';
 import { deleteThreadsWhere } from '#modules/agents/core/runtime/memory';
 import { getProjectDefaults } from '#modules/settings/service';
-import { getDefaultRoleId } from '#modules/roles/service';
+import { getDefaultRoleId, lockAssignableRoles } from '#modules/roles/service';
 import { dropUnusedTeamMembership } from '#modules/scim/reconcile';
 import { projectRef, teamRef } from '#modules/teams/ref';
 import { deleteObjects } from '@repo/storage';
@@ -501,7 +501,6 @@ export async function targetTeam(userId: string, teamId: number): Promise<Target
       slug: team.slug,
       mcpEnabled: team.mcpEnabled,
       teamCycles: team.teamCycles,
-      defaultAgentIds: team.defaultAgentIds,
       workspaceId: team.workspaceId,
       workspaceSlug: workspace.slug,
     })
@@ -532,7 +531,6 @@ export interface TargetTeam {
   slug: string | null;
   mcpEnabled: boolean;
   teamCycles: boolean;
-  defaultAgentIds: number[];
   workspaceId: number;
   workspaceSlug: string;
 }
@@ -616,20 +614,31 @@ export const ISSUE_TYPE_PRESET_KEYS = Object.keys(ISSUE_TYPE_PRESETS);
 
 export type IssueTypePreset = keyof typeof ISSUE_TYPE_PRESETS;
 
-// The team's default agents as the member rows a new project starts with, on the
-// default role.
-export async function defaultAgentMembers(ownerTeam: {
-  id: number;
-  defaultAgentIds: number[];
-}): Promise<{ userId: string; role: 'member'; roleId: number | null }[]> {
-  if (ownerTeam.defaultAgentIds.length === 0) return [];
-  const agents = await db
-    .select({ userId: aiAgent.userId })
+// The team's default agents as the member rows a new project starts with, each on its
+// chosen role or on the default role. An agent whose chosen role is gone is left out: the
+// default role may grant more. Runs in the transaction that inserts the rows, so no role
+// is deleted between the two.
+export async function defaultAgentMembers(
+  tx: DbExecutor,
+  teamId: number,
+): Promise<{ userId: string; role: 'member'; roleId: number | null }[]> {
+  const { defaultAgentIds, defaultAgentRoles } = await getTeamProjectDefaults(teamId, tx);
+  if (defaultAgentIds.length === 0) return [];
+  const agents = await tx
+    .select({ id: aiAgent.id, userId: aiAgent.userId })
     .from(aiAgent)
-    .where(and(eq(aiAgent.teamId, ownerTeam.id), inArray(aiAgent.id, ownerTeam.defaultAgentIds)));
-  if (agents.length === 0) return [];
-  const roleId = await getDefaultRoleId();
-  return agents.map((agent) => ({ userId: agent.userId, role: 'member', roleId }));
+    .where(inArray(aiAgent.id, defaultAgentIds));
+  const chosen = new Map(defaultAgentRoles.map((one) => [one.agentId, one.roleId]));
+  const defaultRoleId = await getDefaultRoleId(tx);
+  const assignable = await lockAssignableRoles(tx, teamId, [
+    ...chosen.values(),
+    ...(defaultRoleId === null ? [] : [defaultRoleId]),
+  ]);
+  return agents.flatMap((agent) => {
+    const chosenId = chosen.get(agent.id);
+    if (chosenId !== undefined && !assignable.has(chosenId)) return [];
+    return [{ userId: agent.userId, role: 'member' as const, roleId: chosenId ?? defaultRoleId }];
+  });
 }
 
 export async function createProject(
@@ -646,8 +655,8 @@ export async function createProject(
   // What a new project starts with, set instance-wide in god mode. Read before the
   // transaction opens so the settings lookup is not part of it.
   const defaults = await getProjectDefaults();
-  const agentMembers = await defaultAgentMembers(ownerTeam);
   return db.transaction(async (tx) => {
+    const agentMembers = await defaultAgentMembers(tx, ownerTeam.id);
     const [row] = await tx
       .insert(project)
       .values({

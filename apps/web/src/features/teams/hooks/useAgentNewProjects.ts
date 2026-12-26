@@ -8,6 +8,7 @@ import {
   useTeamProjectDefaultsQuery,
   useUpdateTeamProjectDefaults,
 } from '@/services/teams.service';
+import { withAgentDefault } from '../utils/agentDefaults';
 
 // The agents of the team that join each new project of it, and, for whoever runs the team, the
 // switch that changes one of them. `pending` covers a write from any row of the team.
@@ -24,7 +25,7 @@ export function useAgentNewProjects(teamId: number) {
   const switchOf = (agent: AiAgent) =>
     canEdit && defaults
       ? (on: boolean) =>
-          update.mutate(on ? [...ids, agent.id] : ids.filter((id) => id !== agent.id), {
+          update.mutate(withAgentDefault(defaults, agent.id, on), {
             onSuccess: () =>
               toast.success(
                 t(on ? 'joinsNewProjectsSaved' : 'skipsNewProjectsSaved', { agent: agent.name }),

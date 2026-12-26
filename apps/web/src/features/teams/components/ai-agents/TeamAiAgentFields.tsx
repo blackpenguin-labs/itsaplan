@@ -70,6 +70,8 @@ export default function TeamAiAgentFields({
   onRevealedKey,
   joinsNewProjects,
   onJoinsNewProjectsChange,
+  newProjectsRoleId,
+  onNewProjectsRoleIdChange,
 }: {
   value: AgentFormValue;
   onChange: (patch: Partial<AgentFormValue>) => void;
@@ -105,6 +107,8 @@ export default function TeamAiAgentFields({
   onRevealedKey: (apiKey: string | null) => void;
   joinsNewProjects: boolean;
   onJoinsNewProjectsChange?: (on: boolean) => void;
+  newProjectsRoleId: number | null;
+  onNewProjectsRoleIdChange: (roleId: number | null) => void;
 }) {
   const t = useTranslations('teams.agents');
   const tCommon = useTranslations('common');
@@ -190,6 +194,8 @@ export default function TeamAiAgentFields({
       projects={projects}
       joinsNewProjects={joinsNewProjects}
       onJoinsNewProjectsChange={onJoinsNewProjectsChange}
+      newProjectsRoleId={newProjectsRoleId}
+      onNewProjectsRoleIdChange={onNewProjectsRoleIdChange}
     />
   );
 

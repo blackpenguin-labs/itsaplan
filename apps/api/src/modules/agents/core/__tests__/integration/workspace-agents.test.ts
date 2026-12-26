@@ -113,6 +113,21 @@ describe('the agents of a workspace', () => {
     expect(await find({ projectIds: `${mkt},${ops}`, kind: 'external' })).toEqual([triage]);
   });
 
+  it('counts an agent with a chosen role as joining new projects', async () => {
+    const { owner, teamId, workspaceId, writer, triage, idle } = await setup();
+    const role = (await owner.teams({ teamId }).roles.post({ name: 'Read only', permissions: {} }))
+      .data!;
+    await owner.teams({ teamId })['project-defaults'].patch({
+      defaultAgentIds: [triage, idle],
+      defaultAgentRoles: [{ agentId: triage, roleId: role.id }],
+    });
+    const find = async (newProjects: string) =>
+      ids((await list(owner, workspaceId).get({ query: { newProjects } })).data);
+
+    expect(await find('on')).toEqual([idle, triage]);
+    expect(await find('off')).toEqual([writer]);
+  });
+
   it('keeps the agents of the picked teams, with those working in no project', async () => {
     const { owner, teamId, workspaceId, writer, triage, idle } = await setup();
     const ops = await projectIdOf(owner, 'OPS');

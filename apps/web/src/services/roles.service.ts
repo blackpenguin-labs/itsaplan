@@ -68,6 +68,8 @@ function useRoleMutation<TInput, TResult>(
       qc.invalidateQueries({ queryKey: qk.anyRoleUsage });
       qc.invalidateQueries({ queryKey: qk.anyMembers });
       qc.invalidateQueries({ queryKey: qk.anyAiAgents });
+      // Deleting a role drops the default agents set to it.
+      qc.invalidateQueries({ queryKey: qk.teamProjectDefaults(teamId) });
       qc.invalidateQueries({ queryKey: qk.anyInvites });
       qc.invalidateQueries({ queryKey: qk.anyTeamInvites });
     },

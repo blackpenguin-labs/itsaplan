@@ -10,6 +10,7 @@ import type { ConfiguredTool } from '@/lib/api/endpoints/agentTools';
 import teams from '../../../../../messages/en/teams.json';
 import common from '../../../../../messages/en/common.json';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { qk } from '@/services/queryKeys';
 import { AgentSectionProvider } from '../../context/agentSection';
 
 // The sheet also opens for the test chat. It offers saving only to a viewer who may
@@ -99,6 +100,7 @@ async function render(row: AiAgent, edit = true) {
       </QueryClientProvider>,
     ),
   );
+  return client;
 }
 
 const saveButton = () =>
@@ -373,6 +375,93 @@ describe('AgentSheetForm', () => {
     const text = document.body.textContent ?? '';
     assert.ok(text.includes('Marketing'));
     assert.ok(!text.includes('Operations'));
+  });
+
+  it('shows the role of a default agent and drops only its own when it is turned off', async () => {
+    const writes: unknown[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [{ id: 7, name: 'Read only' }],
+      '/project-defaults': {
+        defaultAgentIds: [4, 5],
+        defaultAgentRoles: [
+          { agentId: 4, roleId: 7 },
+          { agentId: 5, roleId: 7 },
+        ],
+      },
+      '/ai-agents/4': agent(true),
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PATCH' && String(input).endsWith('/project-defaults')) {
+          writes.push(JSON.parse(String(init.body)));
+        }
+        return served(input, init);
+      },
+    });
+
+    await render(agent(true));
+    await openSection(teams.agents.projectsHint);
+    await waitForText(teams.agents.newProjectsRoleHint);
+    const trigger = document.querySelector('#agent-new-projects-role');
+    assert.equal(trigger?.textContent, 'Read only');
+
+    const box = [...document.querySelectorAll('label')]
+      .find((row) => row.textContent?.includes(teams.agents.joinNewProjects))
+      ?.querySelector<HTMLButtonElement>('button[role="checkbox"]');
+    await act(async () => box?.click());
+    assert.equal(document.querySelector('#agent-new-projects-role'), null);
+    await act(async () => (saveButton() as HTMLButtonElement).click());
+    for (let i = 0; i < 20 && writes.length === 0; i++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    assert.deepEqual(writes, [
+      { defaultAgentIds: [5], defaultAgentRoles: [{ agentId: 5, roleId: 7 }] },
+    ]);
+  });
+
+  it('leaves a role someone else changed meanwhile when another field is saved', async () => {
+    const requests: string[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [
+        { id: 7, name: 'Read only' },
+        { id: 8, name: 'Triage only' },
+      ],
+      '/project-defaults': {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 7 }],
+      },
+      '/ai-agents/4': { ...agent(true), kind: 'external' },
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method && init.method !== 'GET') requests.push(`${init.method} ${String(input)}`);
+        return served(input, init);
+      },
+    });
+
+    const client = await render({ ...agent(true), kind: 'external' });
+    await openSection(teams.agents.projectsHint);
+    await waitForText('Read only');
+    await act(async () =>
+      client.setQueryData(qk.teamProjectDefaults(1), {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 8 }],
+      }),
+    );
+    // The query cache notifies the form on a later tick.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+
+    await act(async () => (saveButton() as HTMLButtonElement).click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    assert.equal(document.querySelector('#agent-new-projects-role')?.textContent, 'Triage only');
+    assert.ok(requests.some((one) => one.endsWith('/ai-agents/4')));
+    assert.ok(!requests.some((one) => one.endsWith('/project-defaults')));
   });
 });
 

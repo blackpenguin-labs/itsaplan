@@ -15,9 +15,7 @@ import {
   listRoles,
   listRolesPage,
   getRole,
-  getAssignableRole,
   getRoleUsage,
-  isRoleInUse,
   createRole,
   updateRole,
   deleteRole,
@@ -188,26 +186,7 @@ export const roleRoutes = new Elysia({ name: 'roles', detail: { tags: ['Roles'] 
   .delete(
     '/teams/:teamId/roles/:roleId',
     async ({ membership, params, query }) => {
-      const role = await getRole(membership.teamId, params.roleId);
-      if (!role) throw new HttpError(404, 'Role not found');
-
-      let targetRoleId: number | null = null;
-      if (isRoleInUse(await getRoleUsage(params.roleId))) {
-        if (query.targetRoleId === undefined) {
-          throw new HttpError(
-            400,
-            'This role is in use. Pass targetRoleId to move its members, agents, pending invites and group mappings to another role.',
-          );
-        }
-        if (query.targetRoleId === params.roleId) {
-          throw new HttpError(400, 'Move to a role other than the one being deleted');
-        }
-        const target = await getAssignableRole(membership.teamId, query.targetRoleId);
-        if (!target) throw new HttpError(404, 'Target role not found');
-        targetRoleId = target.id;
-      }
-
-      await deleteRole(membership.teamId, params.roleId, targetRoleId);
+      await deleteRole(membership.teamId, params.roleId, query.targetRoleId);
       return noContent();
     },
     {
@@ -220,7 +199,8 @@ export const roleRoutes = new Elysia({ name: 'roles', detail: { tags: ['Roles'] 
         description:
           'Delete a custom role of the team. If the role is in use, set targetRoleId: its ' +
           'members, agents, pending invites and group mappings ' +
-          'move to that role (another team role or a system role).',
+          'move to that role (another team role or a system role). An agent set to join new ' +
+          'projects on the deleted role no longer joins them.',
         ...mcpTool('delete_role'),
       },
     },

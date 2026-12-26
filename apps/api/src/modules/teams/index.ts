@@ -260,13 +260,19 @@ export const teamRoutes = new Elysia({ name: 'teams', detail: { tags: ['Teams'] 
 
   .patch(
     '/teams/:teamId/project-defaults',
-    ({ body, membership }) => setTeamProjectDefaults(membership.teamId, body.defaultAgentIds),
+    ({ body, membership }) => setTeamProjectDefaults(membership.teamId, body),
     {
       teamManager: true,
       params: teamParams,
       body: updateTeamProjectDefaultsBody,
       response: { 200: TeamProjectDefaultsResponse, ...errors(400, 401, 403, 404) },
-      detail: { summary: "Set the team's default agents for new projects" },
+      detail: {
+        summary: "Set the team's default agents for new projects",
+        description:
+          'Set the agents that join each new project of the team, and the role each joins on. ' +
+          'An agent without an entry in defaultAgentRoles joins on the default role. Without ' +
+          'defaultAgentRoles, the agents that stay keep their roles.',
+      },
     },
   )
 

@@ -18,8 +18,10 @@ or across projects from the home page: see [Chat across projects](#chat-across-p
 ### What an agent may do in a project
 
 - An agent works in the projects it is a member of, with a role in each, as a person does.
-- An agent added from its own settings, or as a team default on a new project, gets the default
-  role. The project's member list can change that role.
+- An agent added from its own settings gets the default role. A team default agent joins a new
+  project on the role chosen for it, or on the default role. The project's member list can change
+  that role.
+- When the role chosen for a team default agent is deleted, the agent stops joining new projects.
 - An internal agent may do what its role allows, and only through the actions turned on for it.
   Some actions are always on.
 - An external agent may do what its role allows.

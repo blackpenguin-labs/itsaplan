@@ -26,6 +26,7 @@ import {
   user,
   workspace,
   workspaceManager,
+  type DbExecutor,
 } from '@repo/db';
 import { and, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { HttpError, iso } from '#shared/lib';
@@ -51,6 +52,7 @@ import {
   type MemberRole,
   type MemberSource,
 } from '#modules/members/service';
+import { lockAssignableRoles } from '#modules/roles/service';
 import { getStats, type StatsDto } from '#modules/analytics/service';
 import { teamSkillObjectKeys } from '#modules/agents/skills/service';
 import {
@@ -422,28 +424,49 @@ export async function teamMcpEnabled(teamId: number): Promise<boolean> {
   return row?.mcpEnabled ?? false;
 }
 
+export interface TeamProjectDefaults {
+  defaultAgentIds: number[];
+  defaultAgentRoles: { agentId: number; roleId: number }[];
+}
+
+// An agent with a chosen role is stored in team.defaultAgentRoles alone. A build that does
+// not know that column reads only team.defaultAgentIds, and would add the agent on the
+// default role.
 export async function getTeamProjectDefaults(
   teamId: number,
-): Promise<{ defaultAgentIds: number[] }> {
-  const [row] = await db
-    .select({ defaultAgentIds: team.defaultAgentIds })
+  executor: DbExecutor = db,
+): Promise<TeamProjectDefaults> {
+  const [row] = await executor
+    .select({ defaultAgentIds: team.defaultAgentIds, defaultAgentRoles: team.defaultAgentRoles })
     .from(team)
     .where(eq(team.id, teamId));
-  const ids = row?.defaultAgentIds ?? [];
-  if (!ids.length) return { defaultAgentIds: [] };
-  const agents = await db
+  const withRole = row?.defaultAgentRoles.map((one) => one.agentId) ?? [];
+  const ids = [...new Set([...(row?.defaultAgentIds ?? []), ...withRole])];
+  if (!ids.length) return { defaultAgentIds: [], defaultAgentRoles: [] };
+  const agents = await executor
     .select({ id: aiAgent.id })
     .from(aiAgent)
     .where(and(eq(aiAgent.teamId, teamId), inArray(aiAgent.id, ids)));
   const available = new Set(agents.map((agent) => agent.id));
-  return { defaultAgentIds: ids.filter((id) => available.has(id)) };
+  return {
+    defaultAgentIds: ids.filter((id) => available.has(id)),
+    defaultAgentRoles: row.defaultAgentRoles.filter((one) => available.has(one.agentId)),
+  };
 }
 
+// Without defaultAgentRoles, the agents that stay keep the roles they have.
 export async function setTeamProjectDefaults(
   teamId: number,
-  defaultAgentIds: number[],
-): Promise<{ defaultAgentIds: number[] }> {
-  const ids = [...new Set(defaultAgentIds)];
+  input: Pick<TeamProjectDefaults, 'defaultAgentIds'> & Partial<TeamProjectDefaults>,
+): Promise<TeamProjectDefaults> {
+  const ids = [...new Set(input.defaultAgentIds)];
+  const chosen = input.defaultAgentRoles;
+  if (chosen) {
+    if (new Set(chosen.map((one) => one.agentId)).size !== chosen.length)
+      throw new HttpError(400, 'A default agent can have only one role');
+    if (chosen.some((one) => !ids.includes(one.agentId)))
+      throw new HttpError(400, 'Only a default agent can have a role');
+  }
   if (ids.length) {
     const agents = await db
       .select({ id: aiAgent.id })
@@ -452,8 +475,30 @@ export async function setTeamProjectDefaults(
     if (agents.length !== ids.length)
       throw new HttpError(400, 'Every default agent must belong to the team');
   }
-  await db.update(team).set({ defaultAgentIds: ids }).where(eq(team.id, teamId));
-  return { defaultAgentIds: ids };
+  return db.transaction(async (tx) => {
+    const roleIds = [...new Set(chosen?.map((one) => one.roleId))];
+    if (roleIds.length) {
+      // Locks the roles before the team, as deleteRole does, so a role deleted at the same
+      // time is refused here or cleared there.
+      const roles = await lockAssignableRoles(tx, teamId, roleIds);
+      if (roles.size !== roleIds.length)
+        throw new HttpError(400, 'Every role must be one the team can assign');
+    }
+    const [current] = await tx
+      .select({ defaultAgentRoles: team.defaultAgentRoles })
+      .from(team)
+      .where(eq(team.id, teamId))
+      .for('no key update');
+    const roles = (chosen ?? current?.defaultAgentRoles ?? []).filter((one) =>
+      ids.includes(one.agentId),
+    );
+    const withRole = new Set(roles.map((one) => one.agentId));
+    await tx
+      .update(team)
+      .set({ defaultAgentIds: ids.filter((id) => !withRole.has(id)), defaultAgentRoles: roles })
+      .where(eq(team.id, teamId));
+    return { defaultAgentIds: ids, defaultAgentRoles: roles };
+  });
 }
 
 // The team's MCP settings: the switch, and which of its projects it covers. Both are
