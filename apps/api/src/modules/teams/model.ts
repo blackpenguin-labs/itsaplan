@@ -221,8 +221,12 @@ export const updateTeamMcpBody = t.Object({
 
 export const TeamProjectDefaultsResponse = t.Object({
   defaultAgentIds: t.Array(t.Number()),
+  defaultAgentRoles: t.Array(t.Object({ agentId: t.Number(), roleId: t.Number() })),
 });
 
 export const updateTeamProjectDefaultsBody = t.Object({
   defaultAgentIds: t.Array(t.Integer({ minimum: 1 }), { uniqueItems: true }),
+  defaultAgentRoles: t.Optional(
+    t.Array(t.Object({ agentId: t.Integer({ minimum: 1 }), roleId: t.Integer({ minimum: 1 }) })),
+  ),
 });

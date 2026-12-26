@@ -374,6 +374,51 @@ describe('AgentSheetForm', () => {
     assert.ok(text.includes('Marketing'));
     assert.ok(!text.includes('Operations'));
   });
+
+  it('shows the role of a default agent and drops only its own when it is turned off', async () => {
+    const writes: unknown[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [{ id: 7, name: 'Read only' }],
+      '/project-defaults': {
+        defaultAgentIds: [4, 5],
+        defaultAgentRoles: [
+          { agentId: 4, roleId: 7 },
+          { agentId: 5, roleId: 7 },
+        ],
+      },
+      '/ai-agents/4': agent(true),
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PATCH' && String(input).endsWith('/project-defaults')) {
+          writes.push(JSON.parse(String(init.body)));
+        }
+        return served(input, init);
+      },
+    });
+
+    await render(agent(true));
+    await openSection(teams.agents.projectsHint);
+    await waitForText(teams.agents.newProjectsRoleHint);
+    const trigger = document.querySelector('#agent-new-projects-role');
+    assert.equal(trigger?.textContent, 'Read only');
+
+    const box = [...document.querySelectorAll('label')]
+      .find((row) => row.textContent?.includes(teams.agents.joinNewProjects))
+      ?.querySelector<HTMLButtonElement>('button[role="checkbox"]');
+    await act(async () => box?.click());
+    assert.equal(document.querySelector('#agent-new-projects-role'), null);
+    await act(async () => (saveButton() as HTMLButtonElement).click());
+    for (let i = 0; i < 20 && writes.length === 0; i++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    assert.deepEqual(writes, [
+      { defaultAgentIds: [5], defaultAgentRoles: [{ agentId: 5, roleId: 7 }] },
+    ]);
+  });
 });
 
 function configuredTool(id: number, label: string): ConfiguredTool {

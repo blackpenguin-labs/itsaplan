@@ -220,7 +220,8 @@ export const roleRoutes = new Elysia({ name: 'roles', detail: { tags: ['Roles'] 
         description:
           'Delete a custom role of the team. If the role is in use, set targetRoleId: its ' +
           'members, agents, pending invites and group mappings ' +
-          'move to that role (another team role or a system role).',
+          'move to that role (another team role or a system role). An agent set to join new ' +
+          'projects on the deleted role no longer joins them.',
         ...mcpTool('delete_role'),
       },
     },

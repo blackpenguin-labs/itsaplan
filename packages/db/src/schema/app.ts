@@ -150,6 +150,11 @@ export const team = pgTable(
     // project keeping cycles of its own. The two kinds never run in one team at once.
     teamCycles: boolean('team_cycles').notNull().default(false),
     defaultAgentIds: jsonb('default_agent_ids').$type<number[]>().notNull().default([]),
+    // The roles chosen for default agents. One without an entry joins on the default role.
+    defaultAgentRoles: jsonb('default_agent_roles')
+      .$type<{ agentId: number; roleId: number }[]>()
+      .notNull()
+      .default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('team_workspace_idx').on(t.workspaceId)],

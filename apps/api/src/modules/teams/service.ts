@@ -422,28 +422,42 @@ export async function teamMcpEnabled(teamId: number): Promise<boolean> {
   return row?.mcpEnabled ?? false;
 }
 
-export async function getTeamProjectDefaults(
-  teamId: number,
-): Promise<{ defaultAgentIds: number[] }> {
+export interface TeamProjectDefaults {
+  defaultAgentIds: number[];
+  defaultAgentRoles: { agentId: number; roleId: number }[];
+}
+
+export async function getTeamProjectDefaults(teamId: number): Promise<TeamProjectDefaults> {
   const [row] = await db
-    .select({ defaultAgentIds: team.defaultAgentIds })
+    .select({ defaultAgentIds: team.defaultAgentIds, defaultAgentRoles: team.defaultAgentRoles })
     .from(team)
     .where(eq(team.id, teamId));
   const ids = row?.defaultAgentIds ?? [];
-  if (!ids.length) return { defaultAgentIds: [] };
+  if (!ids.length) return { defaultAgentIds: [], defaultAgentRoles: [] };
   const agents = await db
     .select({ id: aiAgent.id })
     .from(aiAgent)
     .where(and(eq(aiAgent.teamId, teamId), inArray(aiAgent.id, ids)));
   const available = new Set(agents.map((agent) => agent.id));
-  return { defaultAgentIds: ids.filter((id) => available.has(id)) };
+  return {
+    defaultAgentIds: ids.filter((id) => available.has(id)),
+    defaultAgentRoles: row.defaultAgentRoles.filter((one) => available.has(one.agentId)),
+  };
 }
 
+// Without defaultAgentRoles, the agents that stay keep the roles they have.
 export async function setTeamProjectDefaults(
   teamId: number,
-  defaultAgentIds: number[],
-): Promise<{ defaultAgentIds: number[] }> {
-  const ids = [...new Set(defaultAgentIds)];
+  input: Pick<TeamProjectDefaults, 'defaultAgentIds'> & Partial<TeamProjectDefaults>,
+): Promise<TeamProjectDefaults> {
+  const ids = [...new Set(input.defaultAgentIds)];
+  const chosen = input.defaultAgentRoles;
+  if (chosen) {
+    if (new Set(chosen.map((one) => one.agentId)).size !== chosen.length)
+      throw new HttpError(400, 'A default agent can have only one role');
+    if (chosen.some((one) => !ids.includes(one.agentId)))
+      throw new HttpError(400, 'Only a default agent can have a role');
+  }
   if (ids.length) {
     const agents = await db
       .select({ id: aiAgent.id })
@@ -452,8 +466,39 @@ export async function setTeamProjectDefaults(
     if (agents.length !== ids.length)
       throw new HttpError(400, 'Every default agent must belong to the team');
   }
-  await db.update(team).set({ defaultAgentIds: ids }).where(eq(team.id, teamId));
-  return { defaultAgentIds: ids };
+  return db.transaction(async (tx) => {
+    const roleIds = [...new Set(chosen?.map((one) => one.roleId))];
+    if (roleIds.length) {
+      // Locks the roles before the team, as deleteRole does, so a role deleted at the same
+      // time is refused here or cleared there.
+      const roles = await tx
+        .select({ id: teamRole.id })
+        .from(teamRole)
+        .where(
+          and(
+            inArray(teamRole.id, roleIds),
+            or(isNull(teamRole.teamId), eq(teamRole.teamId, teamId)),
+          ),
+        )
+        .orderBy(teamRole.id)
+        .for('key share');
+      if (roles.length !== roleIds.length)
+        throw new HttpError(400, 'Every role must be one the team can assign');
+    }
+    const [current] = await tx
+      .select({ defaultAgentRoles: team.defaultAgentRoles })
+      .from(team)
+      .where(eq(team.id, teamId))
+      .for('no key update');
+    const defaults = {
+      defaultAgentIds: ids,
+      defaultAgentRoles: (chosen ?? current?.defaultAgentRoles ?? []).filter((one) =>
+        ids.includes(one.agentId),
+      ),
+    };
+    await tx.update(team).set(defaults).where(eq(team.id, teamId));
+    return defaults;
+  });
 }
 
 // The team's MCP settings: the switch, and which of its projects it covers. Both are

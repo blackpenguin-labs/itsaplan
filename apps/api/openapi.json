@@ -143217,10 +143217,29 @@
             "type": "number"
            },
            "type": "array"
+          },
+          "defaultAgentRoles": {
+           "items": {
+            "properties": {
+             "agentId": {
+              "type": "number"
+             },
+             "roleId": {
+              "type": "number"
+             }
+            },
+            "required": [
+             "agentId",
+             "roleId"
+            ],
+            "type": "object"
+           },
+           "type": "array"
           }
          },
          "required": [
-          "defaultAgentIds"
+          "defaultAgentIds",
+          "defaultAgentRoles"
          ],
          "type": "object"
         }
@@ -143298,7 +143317,7 @@
     ]
    },
    "patch": {
-    "description": "Set the team's default agents for new projects. The request and response schemas below are generated from the validation used by the API.",
+    "description": "Set the agents that join each new project of the team, and the role each joins on. An agent without an entry in defaultAgentRoles joins on the default role. Without defaultAgentRoles, the agents that stay keep their roles.",
     "operationId": "patchTeamsByTeamIdProject-defaults",
     "parameters": [
      {
@@ -143341,6 +143360,46 @@
           },
           "type": "array",
           "uniqueItems": true
+         },
+         "defaultAgentRoles": {
+          "items": {
+           "properties": {
+            "agentId": {
+             "anyOf": [
+              {
+               "default": 0,
+               "format": "integer",
+               "type": "string"
+              },
+              {
+               "minimum": 1,
+               "type": "integer"
+              }
+             ],
+             "minimum": 1
+            },
+            "roleId": {
+             "anyOf": [
+              {
+               "default": 0,
+               "format": "integer",
+               "type": "string"
+              },
+              {
+               "minimum": 1,
+               "type": "integer"
+              }
+             ],
+             "minimum": 1
+            }
+           },
+           "required": [
+            "agentId",
+            "roleId"
+           ],
+           "type": "object"
+          },
+          "type": "array"
          }
         },
         "required": [
@@ -143363,10 +143422,29 @@
             "type": "number"
            },
            "type": "array"
+          },
+          "defaultAgentRoles": {
+           "items": {
+            "properties": {
+             "agentId": {
+              "type": "number"
+             },
+             "roleId": {
+              "type": "number"
+             }
+            },
+            "required": [
+             "agentId",
+             "roleId"
+            ],
+            "type": "object"
+           },
+           "type": "array"
           }
          },
          "required": [
-          "defaultAgentIds"
+          "defaultAgentIds",
+          "defaultAgentRoles"
          ],
          "type": "object"
         }
@@ -147550,7 +147628,7 @@
   },
   "/teams/{teamId}/roles/{roleId}": {
    "delete": {
-    "description": "Delete a custom role of the team. If the role is in use, set targetRoleId: its members, agents, pending invites and group mappings move to that role (another team role or a system role).",
+    "description": "Delete a custom role of the team. If the role is in use, set targetRoleId: its members, agents, pending invites and group mappings move to that role (another team role or a system role). An agent set to join new projects on the deleted role no longer joins them.",
     "operationId": "deleteTeamsByTeamIdRolesByRoleId",
     "parameters": [
      {

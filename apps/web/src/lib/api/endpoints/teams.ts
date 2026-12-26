@@ -174,6 +174,8 @@ export interface TeamMcpSettings {
 
 export interface TeamProjectDefaults {
   defaultAgentIds: number[];
+  // The roles chosen for default agents. One without an entry joins on the default role.
+  defaultAgentRoles: { agentId: number; roleId: number }[];
 }
 
 export const listTeams = () => request<Team[]>('/teams');
@@ -249,10 +251,10 @@ export const updateTeamMcp = (
 export const getTeamProjectDefaults = (teamId: number) =>
   request<TeamProjectDefaults>(`/teams/${teamId}/project-defaults`);
 
-export const updateTeamProjectDefaults = (teamId: number, defaultAgentIds: number[]) =>
+export const updateTeamProjectDefaults = (teamId: number, defaults: TeamProjectDefaults) =>
   request<TeamProjectDefaults>(`/teams/${teamId}/project-defaults`, {
     method: 'PATCH',
-    body: JSON.stringify({ defaultAgentIds }),
+    body: JSON.stringify(defaults),
   });
 
 // The projects a team owns: created, copied, and deleted by the team's own ranks

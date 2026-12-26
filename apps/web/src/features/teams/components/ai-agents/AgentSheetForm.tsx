@@ -41,6 +41,7 @@ import {
   toUpdatePatch,
   type AgentFormValue,
 } from '../../utils/agentForm';
+import { agentDefaultRole, withAgentDefault } from '../../utils/agentDefaults';
 import { useTranslations } from 'next-intl';
 
 // The Edit tab of the agent sheet, used for both create and edit. With no agent it
@@ -85,8 +86,7 @@ export function AgentSheetForm({
   const projects = useTeamProjectOptionsQuery(teamId).data ?? [];
   const teamRole = useTeam(teamId)?.role;
   const canEditDefaults = teamRole != null && teamRole !== 'member';
-  const defaultIds = useTeamProjectDefaultsQuery(canEditDefaults ? teamId : null).data
-    ?.defaultAgentIds;
+  const defaults = useTeamProjectDefaultsQuery(canEditDefaults ? teamId : null).data;
   const updateDefaults = useUpdateTeamProjectDefaults(teamId);
   const toolsQuery = useAgentToolsQuery(teamId);
   const catalogQuery = useIntegrationCatalogQuery(teamId);
@@ -148,19 +148,23 @@ export function AgentSheetForm({
   }, [agentToolsQuery.data, toolIds]);
   const selectedTools = toolIds ?? [];
 
-  // Whether the agent joins new projects, seeded from the team's defaults once they load.
+  // Whether the agent joins new projects and on which role (null is the default role), seeded
+  // from the team's defaults once they load.
   const [joinsNewProjects, setJoinsNewProjects] = useState<boolean | null>(isCreate ? false : null);
+  const [newProjectsRoleId, setNewProjectsRoleId] = useState<number | null>(null);
   useEffect(() => {
-    if (agent && defaultIds && joinsNewProjects === null) {
-      setJoinsNewProjects(defaultIds.includes(agent.id));
+    if (agent && defaults && joinsNewProjects === null) {
+      setJoinsNewProjects(defaults.defaultAgentIds.includes(agent.id));
+      setNewProjectsRoleId(agentDefaultRole(defaults, agent.id));
     }
-  }, [agent, defaultIds, joinsNewProjects]);
+  }, [agent, defaults, joinsNewProjects]);
 
   async function saveJoinsNewProjects(agentId: number) {
-    if (!defaultIds || joinsNewProjects === null) return;
-    if (joinsNewProjects === defaultIds.includes(agentId)) return;
+    if (!defaults || joinsNewProjects === null) return;
+    const roleKept = !joinsNewProjects || newProjectsRoleId === agentDefaultRole(defaults, agentId);
+    if (roleKept && joinsNewProjects === defaults.defaultAgentIds.includes(agentId)) return;
     await updateDefaults.mutateAsync(
-      joinsNewProjects ? [...defaultIds, agentId] : defaultIds.filter((id) => id !== agentId),
+      withAgentDefault(defaults, agentId, joinsNewProjects, newProjectsRoleId),
     );
   }
 
@@ -265,6 +269,8 @@ export function AgentSheetForm({
       onRevealedKey={setRevealedKey}
       joinsNewProjects={joinsNewProjects ?? false}
       onJoinsNewProjectsChange={canEditDefaults ? setJoinsNewProjects : undefined}
+      newProjectsRoleId={newProjectsRoleId}
+      onNewProjectsRoleIdChange={setNewProjectsRoleId}
     />
   );
 

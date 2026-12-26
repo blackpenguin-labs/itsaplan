@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { db, team } from '@repo/db';
+import { db, team, teamRole } from '@repo/db';
 import {
   api as anonApi,
   apiKeyApi,
@@ -89,6 +89,107 @@ describe('teams', () => {
       expect(existingMembers.data?.items.some((member) => member.userId === agent.userId)).toBe(
         true,
       );
+    });
+
+    // A team with a role that only reads issues, and a default agent on that role next to one
+    // on the default role.
+    async function setupRoles() {
+      const owner = await signUpClient();
+      const teamId = (await owner.api.teams.get()).data![0].id;
+      await createProject(owner.api, { key: 'SRC', name: 'Source' });
+      const agentOf = async (username: string) =>
+        (await createAgent(owner.api, 'SRC', { name: username, username, kind: 'external' })).data!
+          .agent;
+      const reader = await agentOf('reader');
+      const plain = await agentOf('plain');
+      const role = (
+        await owner.api
+          .teams({ teamId })
+          .roles.post({ name: 'Read only', permissions: { work_items: { read: true } } })
+      ).data!;
+      const defaults = owner.api.teams({ teamId })['project-defaults'];
+      const saved = await defaults.patch({
+        defaultAgentIds: [reader.id, plain.id],
+        defaultAgentRoles: [{ agentId: reader.id, roleId: role.id }],
+      });
+      expect(saved.status).toBe(200);
+      const newProject = async (key: string) => {
+        const created = await owner.api.teams({ teamId }).projects.post({ key, name: key });
+        expect(created.status).toBe(201);
+        const members = await owner.api.projects({ projectKey: key }).members.get();
+        return (userId: string) => members.data!.items.find((one) => one.userId === userId);
+      };
+      return { owner, teamId, reader, plain, role, defaults, newProject };
+    }
+
+    it('puts each default agent on the role chosen for it', async () => {
+      const { owner, teamId, reader, plain, role, defaults, newProject } = await setupRoles();
+      const roles = (await owner.api.teams({ teamId }).roles.options.get()).data!;
+
+      expect((await defaults.get()).data?.defaultAgentRoles).toEqual([
+        { agentId: reader.id, roleId: role.id },
+      ]);
+      const member = await newProject('NEW');
+      expect(member(reader.userId)?.roleId).toBe(role.id);
+      expect(member(plain.userId)?.roleId).toBe(roles.find((one) => one.isDefault)!.id);
+    });
+
+    it('keeps the chosen roles when only the agents are sent', async () => {
+      const { reader, role, defaults } = await setupRoles();
+
+      const kept = await defaults.patch({ defaultAgentIds: [reader.id] });
+      expect(kept.data?.defaultAgentRoles).toEqual([{ agentId: reader.id, roleId: role.id }]);
+
+      const cleared = await defaults.patch({ defaultAgentIds: [reader.id], defaultAgentRoles: [] });
+      expect(cleared.data?.defaultAgentRoles).toEqual([]);
+    });
+
+    it('stops adding an agent whose chosen role is deleted', async () => {
+      const { owner, teamId, reader, plain, role, defaults, newProject } = await setupRoles();
+
+      const deleted = await owner.api.teams({ teamId }).roles({ roleId: role.id }).delete();
+      expect(deleted.status).toBe(204);
+      expect((await defaults.get()).data).toEqual({
+        defaultAgentIds: [plain.id],
+        defaultAgentRoles: [],
+      });
+      const member = await newProject('NEW');
+      expect(member(reader.userId)).toBeUndefined();
+      expect(member(plain.userId)).toBeDefined();
+    });
+
+    it('leaves out an agent whose stored role no longer exists', async () => {
+      const { teamId, reader, plain, role, newProject } = await setupRoles();
+      await db.delete(teamRole).where(eq(teamRole.id, role.id));
+      const [row] = await db.select().from(team).where(eq(team.id, teamId));
+      expect(row.defaultAgentIds).toContain(reader.id);
+
+      const member = await newProject('NEW');
+      expect(member(reader.userId)).toBeUndefined();
+      expect(member(plain.userId)).toBeDefined();
+    });
+
+    it('refuses roles the team cannot assign and roles of other agents', async () => {
+      const { reader, plain, role, defaults } = await setupRoles();
+      const other = await signUpClient();
+      const otherTeamId = (await other.api.teams.get()).data![0].id;
+      const foreign = (
+        await other.api
+          .teams({ teamId: otherTeamId })
+          .roles.post({ name: 'Foreign', permissions: {} })
+      ).data!;
+      const status = async (defaultAgentRoles: { agentId: number; roleId: number }[]) =>
+        (await defaults.patch({ defaultAgentIds: [reader.id], defaultAgentRoles })).status;
+
+      expect(await status([{ agentId: reader.id, roleId: foreign.id }])).toBe(400);
+      expect(await status([{ agentId: plain.id, roleId: role.id }])).toBe(400);
+      expect(
+        await status([
+          { agentId: reader.id, roleId: role.id },
+          { agentId: reader.id, roleId: role.id },
+        ]),
+      ).toBe(400);
+      expect((await defaults.get()).data?.defaultAgentIds).toEqual([reader.id, plain.id]);
     });
 
     it('keeps the source agents when copying a project', async () => {

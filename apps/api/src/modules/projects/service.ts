@@ -47,7 +47,7 @@ import { projectGrants } from '#modules/workspaces/service';
 import { assertSeatFree } from '#modules/teams/service';
 import { deleteThreadsWhere } from '#modules/agents/core/runtime/memory';
 import { getProjectDefaults } from '#modules/settings/service';
-import { getDefaultRoleId } from '#modules/roles/service';
+import { getDefaultRoleId, listRoles } from '#modules/roles/service';
 import { dropUnusedTeamMembership } from '#modules/scim/reconcile';
 import { projectRef, teamRef } from '#modules/teams/ref';
 import { deleteObjects } from '@repo/storage';
@@ -502,6 +502,7 @@ export async function targetTeam(userId: string, teamId: number): Promise<Target
       mcpEnabled: team.mcpEnabled,
       teamCycles: team.teamCycles,
       defaultAgentIds: team.defaultAgentIds,
+      defaultAgentRoles: team.defaultAgentRoles,
       workspaceId: team.workspaceId,
       workspaceSlug: workspace.slug,
     })
@@ -533,6 +534,7 @@ export interface TargetTeam {
   mcpEnabled: boolean;
   teamCycles: boolean;
   defaultAgentIds: number[];
+  defaultAgentRoles: { agentId: number; roleId: number }[];
   workspaceId: number;
   workspaceSlug: string;
 }
@@ -616,20 +618,26 @@ export const ISSUE_TYPE_PRESET_KEYS = Object.keys(ISSUE_TYPE_PRESETS);
 
 export type IssueTypePreset = keyof typeof ISSUE_TYPE_PRESETS;
 
-// The team's default agents as the member rows a new project starts with, on the
-// default role.
-export async function defaultAgentMembers(ownerTeam: {
-  id: number;
-  defaultAgentIds: number[];
-}): Promise<{ userId: string; role: 'member'; roleId: number | null }[]> {
+// The team's default agents as the member rows a new project starts with, each on its
+// chosen role or on the default role. An agent whose chosen role is gone is left out: the
+// default role may grant more.
+export async function defaultAgentMembers(
+  ownerTeam: Pick<TargetTeam, 'id' | 'defaultAgentIds' | 'defaultAgentRoles'>,
+): Promise<{ userId: string; role: 'member'; roleId: number | null }[]> {
   if (ownerTeam.defaultAgentIds.length === 0) return [];
   const agents = await db
-    .select({ userId: aiAgent.userId })
+    .select({ id: aiAgent.id, userId: aiAgent.userId })
     .from(aiAgent)
     .where(and(eq(aiAgent.teamId, ownerTeam.id), inArray(aiAgent.id, ownerTeam.defaultAgentIds)));
   if (agents.length === 0) return [];
-  const roleId = await getDefaultRoleId();
-  return agents.map((agent) => ({ userId: agent.userId, role: 'member', roleId }));
+  const chosen = new Map(ownerTeam.defaultAgentRoles.map((one) => [one.agentId, one.roleId]));
+  const assignable = new Set((await listRoles(ownerTeam.id)).map((role) => role.id));
+  const defaultRoleId = await getDefaultRoleId();
+  return agents.flatMap((agent) => {
+    const chosenId = chosen.get(agent.id);
+    if (chosenId !== undefined && !assignable.has(chosenId)) return [];
+    return [{ userId: agent.userId, role: 'member' as const, roleId: chosenId ?? defaultRoleId }];
+  });
 }
 
 export async function createProject(

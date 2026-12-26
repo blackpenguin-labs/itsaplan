@@ -1,4 +1,4 @@
-import { db, teamRole, projectMember, aiAgent, teamInvite, scimGroupMapping } from '@repo/db';
+import { db, team, teamRole, projectMember, aiAgent, teamInvite, scimGroupMapping } from '@repo/db';
 import { and, asc, count, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import { HttpError, iso } from '#shared/lib';
 import {
@@ -239,5 +239,26 @@ export async function deleteRole(
       .set({ roleId: targetRoleId })
       .where(eq(scimGroupMapping.roleId, roleId));
     await tx.delete(teamRole).where(and(ownedBy(teamId), eq(teamRole.id, roleId)));
+    // A default agent set to the role stops joining new projects, since any other role may
+    // grant it more. Runs after the delete, which waits for a setTeamProjectDefaults that
+    // is choosing the role.
+    const teams = await tx
+      .select({ id: team.id, ids: team.defaultAgentIds, roles: team.defaultAgentRoles })
+      .from(team)
+      .where(
+        sql`${team.defaultAgentRoles} @> jsonb_build_array(jsonb_build_object('roleId', ${roleId}::int))`,
+      )
+      .orderBy(asc(team.id))
+      .for('no key update');
+    for (const one of teams) {
+      const dropped = one.roles.filter((r) => r.roleId === roleId).map((r) => r.agentId);
+      await tx
+        .update(team)
+        .set({
+          defaultAgentIds: one.ids.filter((id) => !dropped.includes(id)),
+          defaultAgentRoles: one.roles.filter((r) => r.roleId !== roleId),
+        })
+        .where(eq(team.id, one.id));
+    }
   });
 }
