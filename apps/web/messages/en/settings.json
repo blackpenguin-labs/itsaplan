@@ -544,6 +544,11 @@
     "nativeAskTeamManager": "Ask a team owner or manager to connect a provider account.",
     "nativeConnectHostTitle": "Connect a repository host",
     "nativeConnectHostHint": "Projects pick their repositories from this account.",
+    "githubApp": "GitHub App",
+    "githubAppId": "App ID or client ID",
+    "githubInstallationId": "Installation ID",
+    "githubPrivateKey": "Private key (PEM)",
+    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read-only access to Metadata, Contents, Actions and Checks. Grant read and write access to Webhooks, Issues and Pull requests.",
     "nativeTokenHint": {
       "github": "A fine-grained token with Metadata read, and Webhooks, Pull requests and Issues write access.",
       "gitlab": "A personal access token with API access. Projects where you are a Maintainer or Owner are listed.",

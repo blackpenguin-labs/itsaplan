@@ -544,6 +544,11 @@
     "nativeAskTeamManager": "از یک مالک یا مدیر تیم بخواهید یک حساب ارائه‌دهنده متصل کند.",
     "nativeConnectHostTitle": "اتصال سرویس مخزن",
     "nativeConnectHostHint": "پروژه‌ها مخزن‌هایشان را از این حساب انتخاب می‌کنند.",
+    "githubApp": "GitHub App",
+    "githubAppId": "App ID or client ID",
+    "githubInstallationId": "Installation ID",
+    "githubPrivateKey": "Private key (PEM)",
+    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read-only access to Metadata, Contents, Actions and Checks. Grant read and write access to Webhooks, Issues and Pull requests.",
     "nativeTokenHint": {
       "github": "یک توکن fine-grained با دسترسی خواندن Metadata و نوشتن Webhooks، Pull requests و Issues.",
       "gitlab": "یک personal access token با دسترسی API. پروژه‌هایی که در آن‌ها Maintainer یا Owner هستید نمایش داده می‌شوند.",

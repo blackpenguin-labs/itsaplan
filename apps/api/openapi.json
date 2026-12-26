@@ -148344,9 +148344,27 @@
       "application/json": {
        "schema": {
         "properties": {
+         "appId": {
+          "description": "GitHub App ID or client ID.",
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9._-]+$",
+          "type": "string"
+         },
          "baseUrl": {
           "maxLength": 2048,
           "type": "string"
+         },
+         "installationId": {
+          "maxLength": 20,
+          "pattern": "^[1-9][0-9]*$",
+          "type": "string"
+         },
+         "privateKey": {
+          "description": "GitHub App private key in PEM format. Supply with appId and installationId instead of token.",
+          "maxLength": 16384,
+          "minLength": 1,
+          "type": "string",
+          "writeOnly": true
          },
          "provider": {
           "anyOf": [
@@ -148385,8 +148403,7 @@
          }
         },
         "required": [
-         "provider",
-         "token"
+         "provider"
         ],
         "type": "object"
        }

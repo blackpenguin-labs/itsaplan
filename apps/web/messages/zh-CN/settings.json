@@ -544,6 +544,11 @@
     "nativeAskTeamManager": "请联系团队所有者或管理员连接代码托管平台账户。",
     "nativeConnectHostTitle": "连接仓库服务",
     "nativeConnectHostHint": "项目将从这个账号中选择仓库。",
+    "githubApp": "GitHub App",
+    "githubAppId": "App ID or client ID",
+    "githubInstallationId": "Installation ID",
+    "githubPrivateKey": "Private key (PEM)",
+    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read-only access to Metadata, Contents, Actions and Checks. Grant read and write access to Webhooks, Issues and Pull requests.",
     "nativeTokenHint": {
       "github": "具有 Metadata 读取权限，以及 Webhooks、Pull requests 和 Issues 写入权限的细粒度令牌。",
       "gitlab": "具有 API 权限的个人访问令牌。会列出你担任 Maintainer 或 Owner 的项目。",

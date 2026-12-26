@@ -186,7 +186,24 @@ export const GitProviderConnectionListResponse = t.Array(GitProviderConnectionRe
 export const createGitProviderConnectionBody = t.Object({
   provider: GitProvider,
   baseUrl: t.Optional(t.String({ maxLength: 2048 })),
-  token: t.String({ minLength: 1, maxLength: 8192 }),
+  token: t.Optional(t.String({ minLength: 1, maxLength: 8192 })),
+  appId: t.Optional(
+    t.String({
+      pattern: '^[A-Za-z0-9._-]+$',
+      maxLength: 100,
+      description: 'GitHub App ID or client ID.',
+    }),
+  ),
+  installationId: t.Optional(t.String({ pattern: '^[1-9][0-9]*$', maxLength: 20 })),
+  privateKey: t.Optional(
+    t.String({
+      minLength: 1,
+      maxLength: 16384,
+      writeOnly: true,
+      description:
+        'GitHub App private key in PEM format. Supply with appId and installationId instead of token.',
+    }),
+  ),
   workspace: t.Optional(
     t.String({
       maxLength: 100,

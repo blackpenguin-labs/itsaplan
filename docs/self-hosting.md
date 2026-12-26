@@ -112,6 +112,30 @@ webhook is updated in place on the next reconcile: saving the provider token aga
 regenerating the project's webhook secret. Deliveries are still authenticated by the
 project's secret. Auth, email links, the browser and MCP keep using `API_URL`.
 
+### Connect repositories with a GitHub App
+
+1. In GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**.
+   Enter a name and homepage URL. Leave the app webhook inactive. Plan creates a webhook
+   for each connected repository.
+2. Under **Repository permissions**, grant the following access.
+   - **Read-only** for Metadata to list repositories and Contents to list branches.
+   - **Read-only** for Actions to read workflow runs and Checks to receive check run events.
+   - **Read and write** for Webhooks to create, update and remove repository webhooks.
+   - **Read and write** for Issues to import issues and comments and sync issue status.
+   - **Read and write** for Pull requests to open pull requests and post comments linking
+     back to Plan.
+3. Register the app, copy its App ID or client ID and generate a private key. Install the app
+   on the selected repositories. The installation ID is the number at the end of the
+   installation settings URL.
+4. In the team's **Git** settings, choose **Connect a repository host → GitHub → GitHub App**.
+   Enter both IDs and paste the contents of the PEM file. Plan encrypts the key and uses it
+   to request short-lived installation tokens.
+5. Enable the Git integration in the project and select repositories. To add more, grant the
+   installation access in GitHub and select them in the project.
+
+**Before running an older build**, remove all GitHub App connections in every team's
+**Git** settings. Builds without GitHub App support treat the stored private key as an access token.
+
 ### Client IP
 
 The api rate-limits authentication per client address: sign-in, sign-up, password change and

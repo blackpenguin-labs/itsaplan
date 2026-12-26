@@ -1,6 +1,7 @@
 import { instanceName } from '@repo/auth';
 import { HttpError } from '#shared/lib';
 import { assertPublicHttpUrl, pinnedFetch } from '#shared/net';
+import { evictInstallationToken, installationToken, type GitHubApp } from './github-app';
 import {
   PROVIDER_LABEL,
   githubIssueSnapshot,
@@ -27,14 +28,15 @@ export interface ProviderRepositoryPage {
   nextPage: number | null;
 }
 
-export interface ProviderConnectionInput {
-  provider: GitProvider;
+export type ProviderConnectionInput = {
   baseUrl: string;
-  token: string;
   // The Bitbucket workspace of an access token. Such a token belongs to a workspace,
   // project or repository, not to a user, so Bitbucket refuses it every /user route.
   workspace?: string | null;
-}
+} & (
+  | { provider: GitProvider; token: string; githubApp?: never }
+  | { provider: 'github'; githubApp: GitHubApp; token?: never }
+);
 
 export interface ProviderPullRequest {
   number: number;
@@ -190,12 +192,14 @@ async function providerRequest(
   path: string,
   init: RequestInit & { allowMissing?: boolean; allowForbidden?: boolean; accept?: string } = {},
 ): Promise<Response> {
-  const headers = providerHeaders(input.provider, input.token);
+  const api = apiBase(input.provider, input.baseUrl);
+  const token = input.githubApp ? await installationToken(api, input.githubApp) : input.token;
+  const headers = providerHeaders(input.provider, token);
   if (init.body !== undefined) headers.set('content-type', 'application/json');
   if (init.accept) headers.set('accept', init.accept);
   let response: Response;
   try {
-    response = await pinnedFetch(`${apiBase(input.provider, input.baseUrl)}${path}`, {
+    response = await pinnedFetch(`${api}${path}`, {
       method: init.method,
       headers,
       body: init.body as string | undefined,
@@ -208,6 +212,8 @@ async function providerRequest(
       `${PROVIDER_LABEL[input.provider]} could not be reached. Check the provider URL and network access.`,
     );
   }
+  if (response.status === 401 && input.githubApp)
+    evictInstallationToken(api, input.githubApp, token);
   const missing = response.status === 404 && (init.method === 'DELETE' || init.allowMissing);
   const forbidden = response.status === 403 && init.allowForbidden;
   if (!response.ok && !missing && !forbidden) {
@@ -291,8 +297,12 @@ async function getBitbucketProfile(input: ProviderConnectionInput): Promise<Prov
   };
 }
 
-// The account a token signs in as.
 export async function getProviderProfile(input: ProviderConnectionInput): Promise<ProviderProfile> {
+  if (input.githubApp) {
+    await installationToken(apiBase(input.provider, input.baseUrl), input.githubApp);
+    const id = input.githubApp.installationId;
+    return { id, login: `GitHub App #${id}`, name: null, avatarUrl: null };
+  }
   if (input.provider === 'bitbucket') return getBitbucketProfile(input);
   const response = await providerRequest(input, '/user');
   const body = record(await response.json());
@@ -309,7 +319,7 @@ export async function getProviderProfile(input: ProviderConnectionInput): Promis
   };
 }
 
-// A GitHub, Gitea or Forgejo repository whose webhooks the token manages.
+// Personal tokens need admin rights. Installation tokens are checked when issued.
 export function githubRepository(value: unknown): ProviderRepository | null {
   if (!bool(record(record(value)?.permissions)?.admin)) return null;
   return readableRepository(value);
@@ -473,21 +483,25 @@ export async function listProviderRepositories(
     if (search) params.set('search', search);
   } else if (input.provider === 'github') {
     params.set('per_page', String(perPage));
-    params.set('affiliation', 'owner,collaborator,organization_member');
-    params.set('sort', 'pushed');
-    params.set('direction', 'desc');
+    if (!input.githubApp) {
+      params.set('affiliation', 'owner,collaborator,organization_member');
+      params.set('sort', 'pushed');
+      params.set('direction', 'desc');
+    }
   } else if (input.provider === 'gitea' || input.provider === 'forgejo') {
     params.set('limit', String(perPage));
     if (search) params.set('q', search);
   }
-  const endpoint = input.provider === 'gitlab' ? '/projects' : '/user/repos';
+  let endpoint = input.provider === 'gitlab' ? '/projects' : '/user/repos';
+  if (input.githubApp) endpoint = '/installation/repositories';
   const response = await providerRequest(input, `${endpoint}?${params}`);
   const responseBody: unknown = await response.json();
-  const body = responseBody;
+  const body = input.githubApp ? record(responseBody)?.repositories : responseBody;
   if (!Array.isArray(body))
     throw new HttpError(502, `${input.provider} returned an invalid repository list`);
   let map = gitlabRepository;
-  if (input.provider !== 'gitlab') map = reach === 'admin' ? githubRepository : readableRepository;
+  if (input.provider !== 'gitlab')
+    map = reach === 'admin' && !input.githubApp ? githubRepository : readableRepository;
   let repositories = body.map(map).filter((repo): repo is ProviderRepository => repo !== null);
   if (
     (input.provider === 'github' || input.provider === 'gitea' || input.provider === 'forgejo') &&
@@ -511,14 +525,11 @@ export async function getProviderRepository(
         : `/repositories/${encodeURIComponent(externalId)}`;
   const response = await providerRequest(input, endpoint);
   const body = await response.json();
-  const repository =
-    input.provider === 'github'
-      ? githubRepository(body)
-      : input.provider === 'gitlab'
-        ? gitlabRepository(body)
-        : input.provider === 'bitbucket'
-          ? bitbucketRepository(body)
-          : giteaRepository(body);
+  let repository: ProviderRepository | null;
+  if (input.githubApp) repository = readableRepository(body);
+  else if (input.provider === 'gitlab') repository = gitlabRepository(body);
+  else if (input.provider === 'bitbucket') repository = bitbucketRepository(body);
+  else repository = githubRepository(body);
   if (!repository) throw new HttpError(400, 'Repository is unavailable or cannot manage webhooks');
   return repository;
 }

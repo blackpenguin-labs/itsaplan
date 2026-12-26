@@ -212,7 +212,15 @@ export const listTeamGitProviderConnections = (teamId: number) =>
 
 export const connectGitProvider = (
   teamId: number,
-  input: { provider: GitConnectionProvider; baseUrl?: string; token: string; workspace?: string },
+  input:
+    | { provider: GitConnectionProvider; baseUrl?: string; token: string; workspace?: string }
+    | {
+        provider: 'github';
+        baseUrl?: string;
+        appId: string;
+        installationId: string;
+        privateKey: string;
+      },
 ) =>
   request<GitProviderConnection>(`/teams/${teamId}/settings/git/connections`, {
     method: 'POST',

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomInt } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
@@ -24,6 +25,7 @@ let originals: Map<string, PropertyDescriptor | undefined>;
 let originalFetch: typeof fetch;
 let connections: GitProviderConnection[];
 let deleted: string[];
+let submitted: Record<string, string> | undefined;
 
 const connection = (
   id: number,
@@ -78,6 +80,7 @@ beforeEach(async () => {
     HTMLElement: dom.window.HTMLElement,
     HTMLInputElement: dom.window.HTMLInputElement,
     HTMLFormElement: dom.window.HTMLFormElement,
+    FormData: dom.window.FormData,
     Element: dom.window.Element,
     Node: dom.window.Node,
     NodeFilter: dom.window.NodeFilter,
@@ -96,9 +99,14 @@ beforeEach(async () => {
     Object.defineProperty(globalThis, key, { configurable: true, value });
   connections = [];
   deleted = [];
+  submitted = undefined;
   originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input, init) => {
     const { pathname } = new URL(String(input));
+    if (init?.method === 'POST') {
+      submitted = JSON.parse(String(init.body));
+      return Response.json({}, { status: 201 });
+    }
     if (init?.method === 'DELETE') {
       deleted.push(pathname);
       return new Response(null, { status: 204 });
@@ -206,6 +214,36 @@ describe('TeamGitSection', () => {
     await act(async () => confirm!.click());
     await settle();
     assert.deepEqual(deleted, ['/teams/7/settings/git/connections/5']);
+  });
+
+  it('submits only the app credentials when GitHub App is selected', async () => {
+    await render();
+    await act(async () => button(git.nativeConnectHostTitle)!.click());
+    await settle();
+    assert.ok(document.querySelector('[name="token"]'));
+    assert.ok(document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled);
+    await act(async () => button(git.githubApp)!.focus());
+    await settle();
+    assert.ok(text().includes(git.githubAppPermissions));
+    assert.equal(document.querySelector('[name="token"]'), null);
+    const form = document.querySelector('form')!;
+    const credentials = {
+      appId: crypto.randomUUID(),
+      installationId: String(randomInt(1, 1000000)),
+      privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 })
+        .privateKey.export({ format: 'pem', type: 'pkcs8' })
+        .toString(),
+    };
+    for (const [name, value] of Object.entries(credentials)) {
+      const field = form.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+      assert.ok(field.required);
+      field.value = value;
+    }
+    await act(async () => form.requestSubmit());
+    await settle();
+    assert.equal(submitted?.provider, 'github');
+    assert.ok(submitted && !('token' in submitted));
+    for (const [name, value] of Object.entries(credentials)) assert.ok(submitted[name] === value);
   });
 
   it('leaves out the address and the token link for Bitbucket', async () => {

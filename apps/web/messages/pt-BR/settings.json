@@ -544,6 +544,11 @@
     "nativeAskTeamManager": "Peça a um proprietário ou gerente da equipe para conectar uma conta de provedor.",
     "nativeConnectHostTitle": "Conectar um serviço de repositórios",
     "nativeConnectHostHint": "Os projetos escolhem seus repositórios a partir desta conta.",
+    "githubApp": "GitHub App",
+    "githubAppId": "App ID or client ID",
+    "githubInstallationId": "Installation ID",
+    "githubPrivateKey": "Private key (PEM)",
+    "githubAppPermissions": "Install the app on the repositories you want to connect. Grant read-only access to Metadata, Contents, Actions and Checks. Grant read and write access to Webhooks, Issues and Pull requests.",
     "nativeTokenHint": {
       "github": "Um token fine-grained com leitura de Metadata e escrita de Webhooks, Pull requests e Issues.",
       "gitlab": "Um personal access token com acesso à API. São listados os projetos em que você é Maintainer ou Owner.",

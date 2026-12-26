@@ -17,6 +17,7 @@ export function useTeamGitProviderConnectionsQuery(teamId: number) {
 export function useConnectGitProvider(teamId: number) {
   const qc = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (input: Parameters<typeof connectGitProvider>[1]) =>
       connectGitProvider(teamId, input),
     onSuccess: () => {

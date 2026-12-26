@@ -15,6 +15,13 @@
       "when": 1797885380162,
       "tag": "0253_chat_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798243200000,
+      "tag": "0254_github_app",
+      "breakpoints": true
     }
   ]
 }
