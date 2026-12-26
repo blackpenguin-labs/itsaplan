@@ -1,5 +1,5 @@
-import { agentChatCatalog, db } from '@repo/db';
-import { and, eq, gt, sql } from 'drizzle-orm';
+import { agentChatCatalog, aiAgent, db } from '@repo/db';
+import { and, eq, exists, gt, sql } from 'drizzle-orm';
 import {
   CATALOG_LIMIT,
   CATALOG_REJECTED,
@@ -52,8 +52,13 @@ export async function renewCatalog(agent: RunnerAgent) {
     .where(
       and(
         eq(agentChatCatalog.agentId, agent.id),
-        // A catalog stored before a rename is one the server now refuses.
         sql`${agentChatCatalog.catalog}->>'agent' = ${agent.username}`,
+        exists(
+          db
+            .select({ id: aiAgent.id })
+            .from(aiAgent)
+            .where(and(eq(aiAgent.id, agent.id), eq(aiAgent.username, agent.username))),
+        ),
         gt(agentChatCatalog.expiresAt, sql`now() - interval '60 seconds'`),
       ),
     );
