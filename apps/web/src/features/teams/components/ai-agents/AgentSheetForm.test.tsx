@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { act } from 'react';
+import { act, useState } from 'react';
 import type { Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { JSDOM } from 'jsdom';
@@ -83,8 +83,13 @@ const agent = (canManage: boolean): AiAgent => ({
   chatEnabled: true,
 });
 
-async function render(row: AiAgent, edit = true) {
+async function render(row: AiAgent | null, edit = true) {
   const { AgentSheetForm } = await import('./AgentSheetForm');
+  // Holds the created agent, as the sheet does.
+  function Sheet() {
+    const [current, setCurrent] = useState(row);
+    return <AgentSheetForm agent={current} onCreated={setCurrent} />;
+  }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
@@ -94,7 +99,7 @@ async function render(row: AiAgent, edit = true) {
             teamId={1}
             permissions={{ read: true, create: true, edit, delete: true }}
           >
-            <AgentSheetForm agent={row} onCreated={() => {}} />
+            <Sheet />
           </AgentSectionProvider>
         </NextIntlClientProvider>
       </QueryClientProvider>,
@@ -140,6 +145,8 @@ beforeEach(async () => {
       disconnect() {}
     },
   });
+  // The key section scrolls itself into view; jsdom has no scrollIntoView.
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   Object.defineProperty(globalThis, 'fetch', {
     configurable: true,
     value: async () => Response.json({ error: 'Access denied' }, { status: 403 }),
@@ -494,6 +501,75 @@ describe('AgentSheetForm', () => {
     assert.ok(requests.some((one) => one.endsWith('/ai-agents/4')));
     assert.ok(!requests.some((one) => one.includes('/project-defaults')));
   });
+
+  it('shows the key and edits the created agent when its defaults fail to save', async () => {
+    const created: AiAgent = { ...agent(true), kind: 'external' };
+    const apiKey = crypto.randomUUID();
+    const defaultsPath = '/teams/1/project-defaults/agents/4';
+    const writes: { request: string; body: unknown }[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [
+        { id: 7, name: 'Read only' },
+        { id: 8, name: 'Triage only' },
+      ],
+      '/project-defaults': { defaultAgentIds: [], defaultAgentRoles: [] },
+      '/project-defaults/agents/4': {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 8 }],
+      },
+      '/ai-agents/4': created,
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!init?.method || init.method === 'GET') return served(input, init);
+        const path = new URL(String(input)).pathname;
+        const body = JSON.parse(String(init.body));
+        writes.push({ request: `${init.method} ${path}`, body });
+        if (init.method === 'POST') return Response.json({ agent: created, apiKey });
+        // Role 7 was deleted after the form listed it.
+        if (path === defaultsPath && body.roleId === 7) {
+          return Response.json({ error: 'Role not found' }, { status: 400 });
+        }
+        return served(input, init);
+      },
+    });
+    const submit = () =>
+      act(async () =>
+        document.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)')?.click(),
+      );
+    const defaultsWrites = () =>
+      writes.filter((one) => one.request === `PATCH ${defaultsPath}`).map((one) => one.body);
+
+    await render(null);
+    await change('#agent-name', 'Bot');
+    await openSection(teams.agents.projectsHint);
+    await waitFor(() => joinBox()?.disabled === false);
+    await act(async () => joinBox()?.click());
+    await waitFor(() => document.querySelector('#agent-new-projects-role') !== null);
+    await change('form select', '7');
+    await submit();
+    await waitFor(
+      () => defaultsWrites().length === 1 && !(saveButton() as HTMLButtonElement)?.disabled,
+    );
+
+    await act(async () => byLabel(teams.agents.showKey)?.click());
+    assert.ok(document.body.textContent?.includes(apiKey));
+    assert.equal(document.querySelector('#agent-new-projects-role')?.textContent, 'Read only');
+
+    await change('form select', '8');
+    await submit();
+    await waitFor(() => defaultsWrites().length === 2);
+
+    assert.deepEqual(defaultsWrites(), [
+      { joins: true, roleId: 7 },
+      { joins: true, roleId: 8 },
+    ]);
+    assert.equal(writes.filter((one) => one.request.startsWith('POST ')).length, 1);
+    assert.ok(document.body.textContent?.includes(apiKey));
+  });
 });
 
 function configuredTool(id: number, label: string): ConfiguredTool {
@@ -568,8 +644,22 @@ const joinBox = () =>
     .find((row) => row.textContent?.includes(teams.agents.joinNewProjects))
     ?.querySelector<HTMLButtonElement>('button[role="checkbox"]');
 
-async function waitForText(text: string) {
-  for (let i = 0; i < 20 && !document.body.textContent?.includes(text); i++) {
+// Types into an input, or picks an option of the native select Radix keeps in a form.
+async function change(selector: string, value: string) {
+  const field = document.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!;
+  await act(async () => {
+    setter.call(field, value);
+    const type = field.tagName === 'SELECT' ? 'change' : 'input';
+    field.dispatchEvent(new window.Event(type, { bubbles: true }));
+  });
+}
+
+const waitForText = (text: string) =>
+  waitFor(() => document.body.textContent?.includes(text) ?? false);
+
+async function waitFor(done: () => boolean) {
+  for (let i = 0; i < 20 && !done(); i++) {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
   }
 }

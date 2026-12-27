@@ -200,6 +200,10 @@ export function AgentSheetForm({
     if (!isAgentFormValid(value) || saving) return;
     if (isCreate) {
       const res = await createAgent.mutateAsync(toCreateInput(value));
+      // The agent exists from here on: if a write below fails, its key is on screen and the
+      // next submit edits it.
+      setRevealedKey(res.apiKey);
+      onCreated(res.agent);
       // Link the picked skills/tools against the freshly created agent id (the join
       // tables need an id, which only exists after the create returns).
       if (res.agent.kind === 'internal' && canManageSkills && skillIds && skillIds.length > 0) {
@@ -209,8 +213,6 @@ export function AgentSheetForm({
         await setAgentTools.mutateAsync({ agentId: res.agent.id, agentToolIds: toolIds });
       }
       await saveJoinsNewProjects(res.agent.id);
-      setRevealedKey(res.apiKey);
-      onCreated(res.agent);
     } else {
       await updateAgent.mutateAsync({ id: agent.id, patch: toUpdatePatch(value) });
       if (agent.kind === 'internal' && canManageSkills && skillIds !== null) {
@@ -283,7 +285,8 @@ export function AgentSheetForm({
       className="flex h-full min-h-0 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave) void submit();
+        // The mutation cache toasts a failed write.
+        if (canSave) void submit().catch(() => undefined);
       }}
     >
       {expanded ? (
