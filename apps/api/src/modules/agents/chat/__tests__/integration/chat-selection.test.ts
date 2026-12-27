@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
-import { db, agentChatCatalog, agentChatMessage } from '@repo/db';
-import { eq } from 'drizzle-orm';
+import { db, agentChatCatalog, agentChatMessage, aiAgent } from '@repo/db';
+import { eq, sql } from 'drizzle-orm';
 import { app, apiKeyApi, authedApi, type Api, createProject } from '#tests/helpers/app';
 import { signUpTestUser } from '#tests/helpers/auth';
 import { resetDb } from '#tests/helpers/db';
@@ -88,6 +88,39 @@ const receipt = (messageId: number, patch: Record<string, unknown> = {}) => ({
     ...patch,
   },
 });
+
+async function duringRename<T>(agentId: number, run: () => Promise<T>): Promise<T> {
+  let settled = false;
+  let pending: Promise<T> | undefined;
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(aiAgent).set({ username: 'agent-b' }).where(eq(aiAgent.id, agentId));
+      pending = run();
+      pending.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        },
+      );
+      for (let n = 0; ; n++) {
+        if (settled) throw new Error('Expected advertise to wait on the agent lock');
+        const [row] = await tx.execute(sql`
+          SELECT pid FROM pg_locks WHERE NOT granted
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        `);
+        if (row) break;
+        if (n === 200) throw new Error('Expected advertise to wait on the agent lock');
+        await Bun.sleep(10);
+      }
+    });
+  } catch (error) {
+    await pending?.catch(() => {});
+    throw error;
+  }
+  return pending!;
+}
 
 describe('chat selection', () => {
   beforeEach(async () => {
@@ -289,6 +322,64 @@ describe('chat selection', () => {
       models: current.models,
     });
   });
+
+  for (const [protocol, version] of [
+    [null, 0],
+    ['codex-v1', 1],
+  ] as const) {
+    it(`keeps a newer catalog when a stale ${protocol ?? 'plain'} claim runs after a rename`, async () => {
+      const { apiKey, asOwner, agent } = await setup();
+      const runner = await getRunnerAgent(agent.userId);
+      expect(runner?.username).toBe(catalog.agent);
+
+      const renamed = await asOwner
+        .teams({ teamId: agent.teamId })
+        ['ai-agents']({ agentId: agent.id })
+        .patch({ username: 'agent-b' });
+      expect(renamed.status).toBe(200);
+
+      const current = { ...catalog, agent: 'agent-b' };
+      expect((await claim(apiKey, 'selection-v2', current)).status).toBe(200);
+
+      expect(await advertise(runner!, protocol, null)).toEqual({ version });
+      expect((await db.select().from(agentChatCatalog))[0].catalog).toEqual(current);
+      expect((await asOwner['ai-agents'].get()).data![0].chatSelection).toEqual({
+        default: current.default,
+        models: current.models,
+      });
+    });
+  }
+
+  it('waits on the agent row lock before rejecting a concurrent v2 advertisement', async () => {
+    const { agent } = await setup();
+    const runner = await getRunnerAgent(agent.userId);
+    expect(runner?.username).toBe(catalog.agent);
+
+    await expect(
+      duringRename(agent.id, () => advertise(runner!, 'selection-v2', catalog)),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'CHAT_CATALOG_REJECTED',
+    });
+    expect(await db.select().from(agentChatCatalog)).toHaveLength(0);
+  });
+
+  for (const [protocol, version] of [
+    [null, 0],
+    ['codex-v1', 1],
+  ] as const) {
+    it(`waits on the agent row lock before skipping a concurrent ${protocol ?? 'plain'} delete`, async () => {
+      const { apiKey, agent } = await setup();
+      expect((await claim(apiKey, 'selection-v2')).status).toBe(200);
+      const runner = await getRunnerAgent(agent.userId);
+      expect(runner?.username).toBe(catalog.agent);
+
+      expect(await duringRename(agent.id, () => advertise(runner!, protocol, null))).toEqual({
+        version,
+      });
+      expect(await db.select().from(agentChatCatalog)).toHaveLength(1);
+    });
+  }
 
   it('fails a queued turn before execution if the runner no longer offers the choice', async () => {
     const { apiKey, asOwner, agent } = await setup();

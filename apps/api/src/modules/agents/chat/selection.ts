@@ -1,4 +1,4 @@
-import { agentChatCatalog, aiAgent, db } from '@repo/db';
+import { agentChatCatalog, aiAgent, db, type DbExecutor } from '@repo/db';
 import { and, eq, exists, gt, sql } from 'drizzle-orm';
 import {
   CATALOG_LIMIT,
@@ -20,6 +20,22 @@ const expiresAt = sql`now() + interval '60 seconds'`;
 
 export type Advertisement = { version: number; catalog?: Catalog };
 
+async function withCurrentAgent(
+  agent: RunnerAgent,
+  run: (tx: DbExecutor) => Promise<void>,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ id: aiAgent.id })
+      .from(aiAgent)
+      .where(and(eq(aiAgent.id, agent.id), eq(aiAgent.username, agent.username)))
+      .for('share');
+    if (!current) return false;
+    await run(tx);
+    return true;
+  });
+}
+
 export async function advertise(
   agent: RunnerAgent,
   protocol: string | null,
@@ -28,7 +44,9 @@ export async function advertise(
   if (protocol !== SELECTION_PROTOCOL) {
     if (catalog != null)
       throw new HttpError(400, 'Unsupported chat catalog protocol', CATALOG_REJECTED);
-    await db.delete(agentChatCatalog).where(eq(agentChatCatalog.agentId, agent.id));
+    await withCurrentAgent(agent, async (tx) => {
+      await tx.delete(agentChatCatalog).where(eq(agentChatCatalog.agentId, agent.id));
+    });
     return { version: protocol === LEGACY_PROTOCOL ? 1 : 0 };
   }
   if (
@@ -36,18 +54,11 @@ export async function advertise(
     Buffer.byteLength(JSON.stringify(catalog)) > CATALOG_LIMIT
   )
     throw new HttpError(400, 'Invalid chat catalog', CATALOG_REJECTED);
-  const stored = await db.transaction(async (tx) => {
-    const [current] = await tx
-      .select({ id: aiAgent.id })
-      .from(aiAgent)
-      .where(and(eq(aiAgent.id, agent.id), eq(aiAgent.username, agent.username)))
-      .for('share');
-    if (!current) return false;
+  const stored = await withCurrentAgent(agent, async (tx) => {
     await tx
       .insert(agentChatCatalog)
       .values({ agentId: agent.id, catalog, expiresAt })
       .onConflictDoUpdate({ target: agentChatCatalog.agentId, set: { catalog, expiresAt } });
-    return true;
   });
   if (!stored) throw new HttpError(400, 'Invalid chat catalog', CATALOG_REJECTED);
   return { version: catalog.models.length ? 2 : 0, catalog };
