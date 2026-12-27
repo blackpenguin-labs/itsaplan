@@ -22,6 +22,13 @@
       "when": 1798243200000,
       "tag": "0254_github_app",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798329600000,
+      "tag": "0255_default_agent_roles",
+      "breakpoints": true
     }
   ]
 }

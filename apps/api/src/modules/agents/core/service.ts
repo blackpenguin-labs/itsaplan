@@ -595,7 +595,7 @@ const TRIGGER_WHERE: Record<AgentTriggerKind, SQL> = {
 };
 
 // Whether the team adds the agent to each project created in it.
-const JOINS_NEW_PROJECTS = sql`exists (select 1 from ${team} where ${team.id} = ${aiAgent.teamId} and ${team.defaultAgentIds} @> jsonb_build_array(${aiAgent.id}))`;
+const JOINS_NEW_PROJECTS = sql`exists (select 1 from ${team} where ${team.id} = ${aiAgent.teamId} and (${team.defaultAgentIds} @> jsonb_build_array(${aiAgent.id}) or ${team.defaultAgentRoles} @> jsonb_build_array(jsonb_build_object('agentId', ${aiAgent.id}))))`;
 
 function workspaceAgentsWhere(
   userId: string,

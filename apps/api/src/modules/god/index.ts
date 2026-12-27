@@ -127,15 +127,7 @@ import {
 } from '#modules/settings/service';
 import { getReleaseHistory, getUpdateStatus } from '#modules/settings/updates';
 import { RoleResponse, createRoleBody, updateRoleBody } from '#modules/roles/model';
-import {
-  createRole,
-  deleteRole,
-  getRole,
-  getRoleUsage,
-  isRoleInUse,
-  listRoles,
-  updateRole,
-} from '#modules/roles/service';
+import { createRole, deleteRole, getRole, listRoles, updateRole } from '#modules/roles/service';
 import {
   AgentSettingsSchema,
   ApiDocsSettingsSchema,
@@ -1058,11 +1050,7 @@ export const godRoutes = new Elysia({ name: 'god', detail: { tags: ['God'] } })
       const role = await getRole(null, params.roleId);
       if (!role) throw new HttpError(404, 'Role not found');
       if (role.isDefault) throw new HttpError(400, 'The default role cannot be deleted');
-      // Deleting a role in use would drop its holders onto the default matrix.
-      if (isRoleInUse(await getRoleUsage(params.roleId))) {
-        throw new HttpError(409, 'This role is in use');
-      }
-      await deleteRole(null, params.roleId, null);
+      await deleteRole(null, params.roleId);
       return noContent();
     },
     {

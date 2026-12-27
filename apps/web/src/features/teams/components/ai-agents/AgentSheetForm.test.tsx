@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { act } from 'react';
+import { act, useState } from 'react';
 import type { Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { JSDOM } from 'jsdom';
@@ -10,6 +10,7 @@ import type { ConfiguredTool } from '@/lib/api/endpoints/agentTools';
 import teams from '../../../../../messages/en/teams.json';
 import common from '../../../../../messages/en/common.json';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { qk } from '@/services/queryKeys';
 import { AgentSectionProvider } from '../../context/agentSection';
 
 // The sheet also opens for the test chat. It offers saving only to a viewer who may
@@ -82,8 +83,13 @@ const agent = (canManage: boolean): AiAgent => ({
   chatEnabled: true,
 });
 
-async function render(row: AiAgent, edit = true) {
+async function render(row: AiAgent | null, edit = true) {
   const { AgentSheetForm } = await import('./AgentSheetForm');
+  // Holds the created agent, as the sheet does.
+  function Sheet() {
+    const [current, setCurrent] = useState(row);
+    return <AgentSheetForm agent={current} onCreated={setCurrent} />;
+  }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
@@ -93,12 +99,13 @@ async function render(row: AiAgent, edit = true) {
             teamId={1}
             permissions={{ read: true, create: true, edit, delete: true }}
           >
-            <AgentSheetForm agent={row} onCreated={() => {}} />
+            <Sheet />
           </AgentSectionProvider>
         </NextIntlClientProvider>
       </QueryClientProvider>,
     ),
   );
+  return client;
 }
 
 const saveButton = () =>
@@ -138,6 +145,8 @@ beforeEach(async () => {
       disconnect() {}
     },
   });
+  // The key section scrolls itself into view; jsdom has no scrollIntoView.
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   Object.defineProperty(globalThis, 'fetch', {
     configurable: true,
     value: async () => Response.json({ error: 'Access denied' }, { status: 403 }),
@@ -374,6 +383,193 @@ describe('AgentSheetForm', () => {
     assert.ok(text.includes('Marketing'));
     assert.ok(!text.includes('Operations'));
   });
+
+  it('shows the role of a default agent and drops only its own when it is turned off', async () => {
+    const writes: unknown[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [{ id: 7, name: 'Read only' }],
+      '/project-defaults': {
+        defaultAgentIds: [4, 5],
+        defaultAgentRoles: [
+          { agentId: 4, roleId: 7 },
+          { agentId: 5, roleId: 7 },
+        ],
+      },
+      '/project-defaults/agents/4': {
+        defaultAgentIds: [5],
+        defaultAgentRoles: [{ agentId: 5, roleId: 7 }],
+      },
+      '/ai-agents/4': agent(true),
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PATCH' && String(input).includes('/project-defaults')) {
+          writes.push([new URL(String(input)).pathname, JSON.parse(String(init.body))]);
+        }
+        return served(input, init);
+      },
+    });
+
+    await render(agent(true));
+    await openSection(teams.agents.projectsHint);
+    await waitForText(teams.agents.newProjectsRoleHint);
+    const trigger = document.querySelector('#agent-new-projects-role');
+    assert.equal(trigger?.textContent, 'Read only');
+
+    await act(async () => joinBox()?.click());
+    assert.equal(document.querySelector('#agent-new-projects-role'), null);
+    await act(async () => (saveButton() as HTMLButtonElement).click());
+    for (let i = 0; i < 20 && writes.length === 0; i++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    assert.deepEqual(writes, [['/teams/1/project-defaults/agents/4', { joins: false }]]);
+  });
+
+  it('enables the new projects field once the defaults have loaded', async () => {
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [],
+      '/project-defaults': { defaultAgentIds: [], defaultAgentRoles: [] },
+    });
+    const served = globalThis.fetch;
+    let load = () => {};
+    const loaded = new Promise<void>((resolve) => (load = resolve));
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/project-defaults')) await loaded;
+        return served(input, init);
+      },
+    });
+
+    await render(agent(true));
+    await openSection(teams.agents.projectsHint);
+    await waitForText(teams.agents.joinNewProjects);
+    assert.equal(joinBox()?.disabled, true);
+    await act(async () => joinBox()?.click());
+    assert.equal(joinBox()?.getAttribute('aria-checked'), 'false');
+
+    load();
+    for (let i = 0; i < 20 && joinBox()?.disabled; i++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    await act(async () => joinBox()?.click());
+    assert.equal(joinBox()?.getAttribute('aria-checked'), 'true');
+  });
+
+  it('leaves a role someone else changed meanwhile when another field is saved', async () => {
+    const requests: string[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [
+        { id: 7, name: 'Read only' },
+        { id: 8, name: 'Triage only' },
+      ],
+      '/project-defaults': {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 7 }],
+      },
+      '/ai-agents/4': { ...agent(true), kind: 'external' },
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method && init.method !== 'GET') requests.push(`${init.method} ${String(input)}`);
+        return served(input, init);
+      },
+    });
+
+    const client = await render({ ...agent(true), kind: 'external' });
+    await openSection(teams.agents.projectsHint);
+    await waitForText('Read only');
+    await act(async () =>
+      client.setQueryData(qk.teamProjectDefaults(1), {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 8 }],
+      }),
+    );
+    // The query cache notifies the form on a later tick.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+
+    await act(async () => (saveButton() as HTMLButtonElement).click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    assert.equal(document.querySelector('#agent-new-projects-role')?.textContent, 'Triage only');
+    assert.ok(requests.some((one) => one.endsWith('/ai-agents/4')));
+    assert.ok(!requests.some((one) => one.includes('/project-defaults')));
+  });
+
+  it('shows the key and edits the created agent when its defaults fail to save', async () => {
+    const created: AiAgent = { ...agent(true), kind: 'external' };
+    const apiKey = crypto.randomUUID();
+    const defaultsPath = '/teams/1/project-defaults/agents/4';
+    const writes: { request: string; body: unknown }[] = [];
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [
+        { id: 7, name: 'Read only' },
+        { id: 8, name: 'Triage only' },
+      ],
+      '/project-defaults': { defaultAgentIds: [], defaultAgentRoles: [] },
+      '/project-defaults/agents/4': {
+        defaultAgentIds: [4],
+        defaultAgentRoles: [{ agentId: 4, roleId: 8 }],
+      },
+      '/ai-agents/4': created,
+    });
+    const served = globalThis.fetch;
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!init?.method || init.method === 'GET') return served(input, init);
+        const path = new URL(String(input)).pathname;
+        const body = JSON.parse(String(init.body));
+        writes.push({ request: `${init.method} ${path}`, body });
+        if (init.method === 'POST') return Response.json({ agent: created, apiKey });
+        // Role 7 was deleted after the form listed it.
+        if (path === defaultsPath && body.roleId === 7) {
+          return Response.json({ error: 'Role not found' }, { status: 400 });
+        }
+        return served(input, init);
+      },
+    });
+    const submit = () =>
+      act(async () =>
+        document.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)')?.click(),
+      );
+    const defaultsWrites = () =>
+      writes.filter((one) => one.request === `PATCH ${defaultsPath}`).map((one) => one.body);
+
+    await render(null);
+    await change('#agent-name', 'Bot');
+    await openSection(teams.agents.projectsHint);
+    await waitFor(() => joinBox()?.disabled === false);
+    await act(async () => joinBox()?.click());
+    await waitFor(() => document.querySelector('#agent-new-projects-role') !== null);
+    await change('form select', '7');
+    await submit();
+    await waitFor(
+      () => defaultsWrites().length === 1 && !(saveButton() as HTMLButtonElement)?.disabled,
+    );
+
+    await act(async () => byLabel(teams.agents.showKey)?.click());
+    assert.ok(document.body.textContent?.includes(apiKey));
+    assert.equal(document.querySelector('#agent-new-projects-role')?.textContent, 'Read only');
+
+    await change('form select', '8');
+    await submit();
+    await waitFor(() => defaultsWrites().length === 2);
+
+    assert.deepEqual(defaultsWrites(), [
+      { joins: true, roleId: 7 },
+      { joins: true, roleId: 8 },
+    ]);
+    assert.equal(writes.filter((one) => one.request.startsWith('POST ')).length, 1);
+    assert.ok(document.body.textContent?.includes(apiKey));
+  });
 });
 
 function configuredTool(id: number, label: string): ConfiguredTool {
@@ -443,8 +639,27 @@ async function openSection(text: string) {
 const byLabel = (label: string) =>
   document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
-async function waitForText(text: string) {
-  for (let i = 0; i < 20 && !document.body.textContent?.includes(text); i++) {
+const joinBox = () =>
+  [...document.querySelectorAll('label')]
+    .find((row) => row.textContent?.includes(teams.agents.joinNewProjects))
+    ?.querySelector<HTMLButtonElement>('button[role="checkbox"]');
+
+// Types into an input, or picks an option of the native select Radix keeps in a form.
+async function change(selector: string, value: string) {
+  const field = document.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!;
+  await act(async () => {
+    setter.call(field, value);
+    const type = field.tagName === 'SELECT' ? 'change' : 'input';
+    field.dispatchEvent(new window.Event(type, { bubbles: true }));
+  });
+}
+
+const waitForText = (text: string) =>
+  waitFor(() => document.body.textContent?.includes(text) ?? false);
+
+async function waitFor(done: () => boolean) {
+  for (let i = 0; i < 20 && !done(); i++) {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
   }
 }

@@ -31,7 +31,7 @@ import {
   listTeamProjectMembers,
   updateTeamMcp,
   getTeamProjectDefaults,
-  updateTeamProjectDefaults,
+  updateTeamProjectDefault,
   createTeam,
   updateTeam,
   uploadTeamAvatar,
@@ -156,15 +156,22 @@ export function useTeamProjectDefaultsQuery(teamId: number | null) {
 }
 
 // Every write of one team's defaults shares this key, so each switch can wait on the others:
-// a write sends the whole list.
+// each response replaces the whole cached list.
 export const teamProjectDefaultsMutationKey = (teamId: number) =>
   ['team-project-defaults', teamId] as const;
 
-export function useUpdateTeamProjectDefaults(teamId: number) {
+export function useUpdateTeamProjectDefault(teamId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: teamProjectDefaultsMutationKey(teamId),
-    mutationFn: (defaultAgentIds: number[]) => updateTeamProjectDefaults(teamId, defaultAgentIds),
+    mutationFn: ({
+      agentId,
+      ...patch
+    }: {
+      agentId: number;
+      joins: boolean;
+      roleId?: number | null;
+    }) => updateTeamProjectDefault(teamId, agentId, patch),
     onSuccess: (defaults) => {
       qc.setQueryData(qk.teamProjectDefaults(teamId), defaults);
       void qc.invalidateQueries({ queryKey: qk.workspaceAiAgents });

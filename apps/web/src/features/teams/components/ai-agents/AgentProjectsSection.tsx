@@ -1,8 +1,8 @@
 import { Box } from 'lucide-react';
 import type { TeamProjectOption } from '@/lib/api/endpoints/teams';
 import type { AgentFormValue } from '../../utils/agentForm';
-import { Checkbox } from '@/components/ui/checkbox';
 import { AgentEmptyNotice } from './AgentEmptyNotice';
+import { AgentNewProjectsField } from './AgentNewProjectsField';
 import { TeamFormSection } from '../TeamFormSection';
 import { AgentPickList } from './AgentPickList';
 import { useTranslations } from 'next-intl';
@@ -16,17 +16,24 @@ export default function AgentProjectsSection({
   value,
   onChange,
   projects,
+  newProjectsReady,
   joinsNewProjects,
   onJoinsNewProjectsChange,
+  newProjectsRoleId,
+  onNewProjectsRoleIdChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: AgentFormValue;
   onChange: (patch: Partial<AgentFormValue>) => void;
   projects: TeamProjectOption[];
+  // False until the team's defaults load.
+  newProjectsReady: boolean;
   joinsNewProjects: boolean;
-  // Undefined for a member who cannot change the team's defaults; the checkbox is hidden.
+  // Undefined for a member who cannot change the team's defaults; the field is hidden.
   onJoinsNewProjectsChange?: (on: boolean) => void;
+  newProjectsRoleId: number | null;
+  onNewProjectsRoleIdChange: (roleId: number | null) => void;
 }) {
   const t = useTranslations('teams.agents');
 
@@ -50,16 +57,13 @@ export default function AgentProjectsSection({
       }
     >
       {onJoinsNewProjectsChange && (
-        <label className="flex cursor-pointer items-center gap-2 border-b border-border/60 pb-4">
-          <Checkbox
-            checked={joinsNewProjects}
-            onCheckedChange={(v) => onJoinsNewProjectsChange(v === true)}
-          />
-          <span>
-            <span className="text-sm">{t('joinNewProjects')}</span>
-            <span className="block text-xs text-muted-foreground">{t('joinNewProjectsHint')}</span>
-          </span>
-        </label>
+        <AgentNewProjectsField
+          disabled={!newProjectsReady}
+          joins={joinsNewProjects}
+          onJoinsChange={onJoinsNewProjectsChange}
+          roleId={newProjectsRoleId}
+          onRoleIdChange={onNewProjectsRoleIdChange}
+        />
       )}
       {projects.length === 0 ? (
         <AgentEmptyNotice icon={Box} title={t('noProjects')} hint={t('noProjectsHint')} />

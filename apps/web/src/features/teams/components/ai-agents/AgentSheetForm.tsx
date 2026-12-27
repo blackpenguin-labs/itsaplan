@@ -15,7 +15,7 @@ import {
   useTeamProjectDefaultsQuery,
   useTeamProjectOptionsQuery,
   useTeamQuery,
-  useUpdateTeamProjectDefaults,
+  useUpdateTeamProjectDefault,
 } from '@/services/teams.service';
 import {
   useSkillOptionsQuery,
@@ -41,6 +41,7 @@ import {
   toUpdatePatch,
   type AgentFormValue,
 } from '../../utils/agentForm';
+import { agentDefaultRole } from '../../utils/agentDefaults';
 import { useTranslations } from 'next-intl';
 
 // The Edit tab of the agent sheet, used for both create and edit. With no agent it
@@ -85,9 +86,8 @@ export function AgentSheetForm({
   const projects = useTeamProjectOptionsQuery(teamId).data ?? [];
   const teamRole = useTeam(teamId)?.role;
   const canEditDefaults = teamRole != null && teamRole !== 'member';
-  const defaultIds = useTeamProjectDefaultsQuery(canEditDefaults ? teamId : null).data
-    ?.defaultAgentIds;
-  const updateDefaults = useUpdateTeamProjectDefaults(teamId);
+  const defaults = useTeamProjectDefaultsQuery(canEditDefaults ? teamId : null).data;
+  const updateDefaults = useUpdateTeamProjectDefault(teamId);
   const toolsQuery = useAgentToolsQuery(teamId);
   const catalogQuery = useIntegrationCatalogQuery(teamId);
   const catalog = catalogQuery.data ?? [];
@@ -148,20 +148,27 @@ export function AgentSheetForm({
   }, [agentToolsQuery.data, toolIds]);
   const selectedTools = toolIds ?? [];
 
-  // Whether the agent joins new projects, seeded from the team's defaults once they load.
-  const [joinsNewProjects, setJoinsNewProjects] = useState<boolean | null>(isCreate ? false : null);
-  useEffect(() => {
-    if (agent && defaultIds && joinsNewProjects === null) {
-      setJoinsNewProjects(defaultIds.includes(agent.id));
-    }
-  }, [agent, defaultIds, joinsNewProjects]);
+  // Whether the agent joins new projects and on which role (null is the default role). Only
+  // the viewer's edits are state, so a save does not write back a value someone else changed.
+  const [joinsEdit, setJoinsEdit] = useState<boolean>();
+  const [roleEdit, setRoleEdit] = useState<number | null>();
+  const savedJoins = agent != null && (defaults?.defaultAgentIds.includes(agent.id) ?? false);
+  const savedRoleId = agent && defaults ? agentDefaultRole(defaults, agent.id) : null;
+  const joinsNewProjects = joinsEdit ?? savedJoins;
+  const newProjectsRoleId = roleEdit === undefined ? savedRoleId : roleEdit;
 
   async function saveJoinsNewProjects(agentId: number) {
-    if (!defaultIds || joinsNewProjects === null) return;
-    if (joinsNewProjects === defaultIds.includes(agentId)) return;
-    await updateDefaults.mutateAsync(
-      joinsNewProjects ? [...defaultIds, agentId] : defaultIds.filter((id) => id !== agentId),
-    );
+    if (!defaults) return;
+    const roleKept = !joinsNewProjects || newProjectsRoleId === savedRoleId;
+    if (!roleKept || joinsNewProjects !== savedJoins) {
+      await updateDefaults.mutateAsync({
+        agentId,
+        joins: joinsNewProjects,
+        roleId: joinsNewProjects ? roleEdit : undefined,
+      });
+    }
+    setJoinsEdit(undefined);
+    setRoleEdit(undefined);
   }
 
   function merge(patch: Partial<AgentFormValue>) {
@@ -193,6 +200,10 @@ export function AgentSheetForm({
     if (!isAgentFormValid(value) || saving) return;
     if (isCreate) {
       const res = await createAgent.mutateAsync(toCreateInput(value));
+      // The agent exists from here on: if a write below fails, its key is on screen and the
+      // next submit edits it.
+      setRevealedKey(res.apiKey);
+      onCreated(res.agent);
       // Link the picked skills/tools against the freshly created agent id (the join
       // tables need an id, which only exists after the create returns).
       if (res.agent.kind === 'internal' && canManageSkills && skillIds && skillIds.length > 0) {
@@ -202,8 +213,6 @@ export function AgentSheetForm({
         await setAgentTools.mutateAsync({ agentId: res.agent.id, agentToolIds: toolIds });
       }
       await saveJoinsNewProjects(res.agent.id);
-      setRevealedKey(res.apiKey);
-      onCreated(res.agent);
     } else {
       await updateAgent.mutateAsync({ id: agent.id, patch: toUpdatePatch(value) });
       if (agent.kind === 'internal' && canManageSkills && skillIds !== null) {
@@ -263,8 +272,11 @@ export function AgentSheetForm({
       toolsBadge={countBadge(selectedTools.length, toolsLibrary.length)}
       revealedKey={revealedKey}
       onRevealedKey={setRevealedKey}
-      joinsNewProjects={joinsNewProjects ?? false}
-      onJoinsNewProjectsChange={canEditDefaults ? setJoinsNewProjects : undefined}
+      newProjectsReady={defaults !== undefined}
+      joinsNewProjects={joinsNewProjects}
+      onJoinsNewProjectsChange={canEditDefaults ? setJoinsEdit : undefined}
+      newProjectsRoleId={newProjectsRoleId}
+      onNewProjectsRoleIdChange={setRoleEdit}
     />
   );
 
@@ -273,7 +285,8 @@ export function AgentSheetForm({
       className="flex h-full min-h-0 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave) void submit();
+        // The mutation cache toasts a failed write.
+        if (canSave) void submit().catch(() => undefined);
       }}
     >
       {expanded ? (
