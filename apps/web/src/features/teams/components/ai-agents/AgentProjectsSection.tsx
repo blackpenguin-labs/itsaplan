@@ -16,6 +16,7 @@ export default function AgentProjectsSection({
   value,
   onChange,
   projects,
+  newProjectsReady,
   joinsNewProjects,
   onJoinsNewProjectsChange,
   newProjectsRoleId,
@@ -26,6 +27,8 @@ export default function AgentProjectsSection({
   value: AgentFormValue;
   onChange: (patch: Partial<AgentFormValue>) => void;
   projects: TeamProjectOption[];
+  // False until the team's defaults load.
+  newProjectsReady: boolean;
   joinsNewProjects: boolean;
   // Undefined for a member who cannot change the team's defaults; the field is hidden.
   onJoinsNewProjectsChange?: (on: boolean) => void;
@@ -55,6 +58,7 @@ export default function AgentProjectsSection({
     >
       {onJoinsNewProjectsChange && (
         <AgentNewProjectsField
+          disabled={!newProjectsReady}
           joins={joinsNewProjects}
           onJoinsChange={onJoinsNewProjectsChange}
           roleId={newProjectsRoleId}

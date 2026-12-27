@@ -43,6 +43,8 @@ import {
   memberListQuery,
   updateTeamBody,
   updateTeamMcpBody,
+  teamProjectDefaultParams,
+  updateTeamProjectDefaultBody,
   updateTeamProjectDefaultsBody,
 } from './model';
 import {
@@ -62,6 +64,7 @@ import {
   updateTeam,
   setTeamMcp,
   getTeamProjectDefaults,
+  setTeamProjectDefault,
   setTeamProjectDefaults,
   setTeamMemberRole,
   teamOwnsProject,
@@ -272,6 +275,25 @@ export const teamRoutes = new Elysia({ name: 'teams', detail: { tags: ['Teams'] 
           'Set the agents that join each new project of the team, and the role each joins on. ' +
           'An agent without an entry in defaultAgentRoles joins on the default role. Without ' +
           'defaultAgentRoles, the agents that stay keep their roles.',
+      },
+    },
+  )
+
+  .patch(
+    '/teams/:teamId/project-defaults/agents/:agentId',
+    ({ body, membership, params }) =>
+      setTeamProjectDefault(membership.teamId, params.agentId, body),
+    {
+      teamManager: true,
+      params: teamProjectDefaultParams,
+      body: updateTeamProjectDefaultBody,
+      response: { 200: TeamProjectDefaultsResponse, ...errors(400, 401, 403, 404) },
+      detail: {
+        summary: 'Set whether one agent joins new projects',
+        description:
+          'Set whether an agent joins each new project of the team, and on which role. The ' +
+          "team's other default agents do not change. A null roleId is the default role. " +
+          'Without roleId, an agent that already joins keeps its role.',
       },
     },
   )

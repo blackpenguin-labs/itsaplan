@@ -501,6 +501,45 @@ export async function setTeamProjectDefaults(
   });
 }
 
+// Changes one agent and leaves the others as stored, so a caller with an outdated list cannot
+// undo a change to another agent. Without roleId, an agent that already joins keeps its role.
+export async function setTeamProjectDefault(
+  teamId: number,
+  agentId: number,
+  { joins, roleId }: { joins: boolean; roleId?: number | null },
+): Promise<TeamProjectDefaults> {
+  if (!joins && roleId) throw new HttpError(400, 'Only a default agent can have a role');
+  return db.transaction(async (tx) => {
+    // The role before the team, as in setTeamProjectDefaults.
+    if (roleId && !(await lockAssignableRoles(tx, teamId, [roleId])).size)
+      throw new HttpError(400, 'The role must be one the team can assign');
+    const [current] = await tx
+      .select({ ids: team.defaultAgentIds, roles: team.defaultAgentRoles })
+      .from(team)
+      .where(eq(team.id, teamId))
+      .for('no key update');
+    const [agent] = await tx
+      .select({ id: aiAgent.id })
+      .from(aiAgent)
+      .where(and(eq(aiAgent.teamId, teamId), eq(aiAgent.id, agentId)));
+    if (!current || !agent) throw new HttpError(404, 'Agent not found');
+
+    const ids = current.ids.filter((id) => id !== agentId);
+    const roles = current.roles.filter((one) => one.agentId !== agentId);
+    if (joins) {
+      const kept = current.roles.find((one) => one.agentId === agentId)?.roleId ?? null;
+      const chosen = roleId === undefined ? kept : roleId;
+      if (chosen === null) ids.push(agentId);
+      else roles.push({ agentId, roleId: chosen });
+    }
+    await tx
+      .update(team)
+      .set({ defaultAgentIds: ids, defaultAgentRoles: roles })
+      .where(eq(team.id, teamId));
+    return getTeamProjectDefaults(teamId, tx);
+  });
+}
+
 // The team's MCP settings: the switch, and which of its projects it covers. Both are
 // written from the team's MCP section — a project does not open itself.
 export interface TeamMcpSettings {

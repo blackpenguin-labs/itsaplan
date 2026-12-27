@@ -16,11 +16,13 @@ const DEFAULT_ROLE = 'default';
 // Whether the agent joins each new project of the team, and on which role. A null `roleId`
 // is the default role.
 export function AgentNewProjectsField({
+  disabled,
   joins,
   onJoinsChange,
   roleId,
   onRoleIdChange,
 }: {
+  disabled: boolean;
   joins: boolean;
   onJoinsChange: (on: boolean) => void;
   roleId: number | null;
@@ -33,7 +35,11 @@ export function AgentNewProjectsField({
   return (
     <div className="space-y-3 border-b border-border/60 pb-4">
       <label className="flex cursor-pointer items-center gap-2">
-        <Checkbox checked={joins} onCheckedChange={(v) => onJoinsChange(v === true)} />
+        <Checkbox
+          checked={joins}
+          disabled={disabled}
+          onCheckedChange={(v) => onJoinsChange(v === true)}
+        />
         <span>
           <span className="text-sm">{t('joinNewProjects')}</span>
           <span className="block text-xs text-muted-foreground">{t('joinNewProjectsHint')}</span>
@@ -45,6 +51,7 @@ export function AgentNewProjectsField({
             {t('newProjectsRole')}
           </label>
           <Select
+            disabled={disabled}
             value={roleId === null ? DEFAULT_ROLE : String(roleId)}
             onValueChange={(value) => {
               // In a form Radix reports '' when no item matches the value.

@@ -15,7 +15,7 @@ import {
   useTeamProjectDefaultsQuery,
   useTeamProjectOptionsQuery,
   useTeamQuery,
-  useUpdateTeamProjectDefaults,
+  useUpdateTeamProjectDefault,
 } from '@/services/teams.service';
 import {
   useSkillOptionsQuery,
@@ -41,7 +41,7 @@ import {
   toUpdatePatch,
   type AgentFormValue,
 } from '../../utils/agentForm';
-import { agentDefaultRole, withAgentDefault } from '../../utils/agentDefaults';
+import { agentDefaultRole } from '../../utils/agentDefaults';
 import { useTranslations } from 'next-intl';
 
 // The Edit tab of the agent sheet, used for both create and edit. With no agent it
@@ -87,7 +87,7 @@ export function AgentSheetForm({
   const teamRole = useTeam(teamId)?.role;
   const canEditDefaults = teamRole != null && teamRole !== 'member';
   const defaults = useTeamProjectDefaultsQuery(canEditDefaults ? teamId : null).data;
-  const updateDefaults = useUpdateTeamProjectDefaults(teamId);
+  const updateDefaults = useUpdateTeamProjectDefault(teamId);
   const toolsQuery = useAgentToolsQuery(teamId);
   const catalogQuery = useIntegrationCatalogQuery(teamId);
   const catalog = catalogQuery.data ?? [];
@@ -161,9 +161,11 @@ export function AgentSheetForm({
     if (!defaults) return;
     const roleKept = !joinsNewProjects || newProjectsRoleId === savedRoleId;
     if (!roleKept || joinsNewProjects !== savedJoins) {
-      await updateDefaults.mutateAsync(
-        withAgentDefault(defaults, agentId, joinsNewProjects, newProjectsRoleId),
-      );
+      await updateDefaults.mutateAsync({
+        agentId,
+        joins: joinsNewProjects,
+        roleId: joinsNewProjects ? roleEdit : undefined,
+      });
     }
     setJoinsEdit(undefined);
     setRoleEdit(undefined);
@@ -268,6 +270,7 @@ export function AgentSheetForm({
       toolsBadge={countBadge(selectedTools.length, toolsLibrary.length)}
       revealedKey={revealedKey}
       onRevealedKey={setRevealedKey}
+      newProjectsReady={defaults !== undefined}
       joinsNewProjects={joinsNewProjects}
       onJoinsNewProjectsChange={canEditDefaults ? setJoinsEdit : undefined}
       newProjectsRoleId={newProjectsRoleId}

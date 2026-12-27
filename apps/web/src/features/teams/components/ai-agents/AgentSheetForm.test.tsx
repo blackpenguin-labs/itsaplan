@@ -389,14 +389,18 @@ describe('AgentSheetForm', () => {
           { agentId: 5, roleId: 7 },
         ],
       },
+      '/project-defaults/agents/4': {
+        defaultAgentIds: [5],
+        defaultAgentRoles: [{ agentId: 5, roleId: 7 }],
+      },
       '/ai-agents/4': agent(true),
     });
     const served = globalThis.fetch;
     Object.defineProperty(globalThis, 'fetch', {
       configurable: true,
       value: async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (init?.method === 'PATCH' && String(input).endsWith('/project-defaults')) {
-          writes.push(JSON.parse(String(init.body)));
+        if (init?.method === 'PATCH' && String(input).includes('/project-defaults')) {
+          writes.push([new URL(String(input)).pathname, JSON.parse(String(init.body))]);
         }
         return served(input, init);
       },
@@ -408,18 +412,45 @@ describe('AgentSheetForm', () => {
     const trigger = document.querySelector('#agent-new-projects-role');
     assert.equal(trigger?.textContent, 'Read only');
 
-    const box = [...document.querySelectorAll('label')]
-      .find((row) => row.textContent?.includes(teams.agents.joinNewProjects))
-      ?.querySelector<HTMLButtonElement>('button[role="checkbox"]');
-    await act(async () => box?.click());
+    await act(async () => joinBox()?.click());
     assert.equal(document.querySelector('#agent-new-projects-role'), null);
     await act(async () => (saveButton() as HTMLButtonElement).click());
     for (let i = 0; i < 20 && writes.length === 0; i++) {
       await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
     }
-    assert.deepEqual(writes, [
-      { defaultAgentIds: [5], defaultAgentRoles: [{ agentId: 5, roleId: 7 }] },
-    ]);
+    assert.deepEqual(writes, [['/teams/1/project-defaults/agents/4', { joins: false }]]);
+  });
+
+  it('enables the new projects field once the defaults have loaded', async () => {
+    serve({
+      '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
+      '/roles/options': [],
+      '/project-defaults': { defaultAgentIds: [], defaultAgentRoles: [] },
+    });
+    const served = globalThis.fetch;
+    let load = () => {};
+    const loaded = new Promise<void>((resolve) => (load = resolve));
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      value: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/project-defaults')) await loaded;
+        return served(input, init);
+      },
+    });
+
+    await render(agent(true));
+    await openSection(teams.agents.projectsHint);
+    await waitForText(teams.agents.joinNewProjects);
+    assert.equal(joinBox()?.disabled, true);
+    await act(async () => joinBox()?.click());
+    assert.equal(joinBox()?.getAttribute('aria-checked'), 'false');
+
+    load();
+    for (let i = 0; i < 20 && joinBox()?.disabled; i++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    await act(async () => joinBox()?.click());
+    assert.equal(joinBox()?.getAttribute('aria-checked'), 'true');
   });
 
   it('leaves a role someone else changed meanwhile when another field is saved', async () => {
@@ -461,7 +492,7 @@ describe('AgentSheetForm', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
     assert.equal(document.querySelector('#agent-new-projects-role')?.textContent, 'Triage only');
     assert.ok(requests.some((one) => one.endsWith('/ai-agents/4')));
-    assert.ok(!requests.some((one) => one.endsWith('/project-defaults')));
+    assert.ok(!requests.some((one) => one.includes('/project-defaults')));
   });
 });
 
@@ -531,6 +562,11 @@ async function openSection(text: string) {
 
 const byLabel = (label: string) =>
   document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+const joinBox = () =>
+  [...document.querySelectorAll('label')]
+    .find((row) => row.textContent?.includes(teams.agents.joinNewProjects))
+    ?.querySelector<HTMLButtonElement>('button[role="checkbox"]');
 
 async function waitForText(text: string) {
   for (let i = 0; i < 20 && !document.body.textContent?.includes(text); i++) {

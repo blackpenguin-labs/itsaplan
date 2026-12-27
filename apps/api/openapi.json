@@ -143543,6 +143543,217 @@
     ]
    }
   },
+  "/teams/{teamId}/project-defaults/agents/{agentId}": {
+   "patch": {
+    "description": "Set whether an agent joins each new project of the team, and on which role. The team's other default agents do not change. A null roleId is the default role. Without roleId, an agent that already joins keeps its role.",
+    "operationId": "patchTeamsByTeamIdProject-defaultsAgentsByAgentId",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "teamId",
+      "required": true,
+      "schema": {
+       "anyOf": [
+        {
+         "default": 0,
+         "format": "numeric",
+         "type": "string"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      }
+     },
+     {
+      "in": "path",
+      "name": "agentId",
+      "required": true,
+      "schema": {
+       "anyOf": [
+        {
+         "default": 0,
+         "format": "numeric",
+         "type": "string"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "joins": {
+          "type": "boolean"
+         },
+         "roleId": {
+          "anyOf": [
+           {
+            "anyOf": [
+             {
+              "default": 0,
+              "format": "integer",
+              "type": "string"
+             },
+             {
+              "minimum": 1,
+              "type": "integer"
+             }
+            ],
+            "minimum": 1
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "joins"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "defaultAgentIds": {
+           "items": {
+            "type": "number"
+           },
+           "type": "array"
+          },
+          "defaultAgentRoles": {
+           "items": {
+            "properties": {
+             "agentId": {
+              "type": "number"
+             },
+             "roleId": {
+              "type": "number"
+             }
+            },
+            "required": [
+             "agentId",
+             "roleId"
+            ],
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "defaultAgentIds",
+          "defaultAgentRoles"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not Found"
+     }
+    },
+    "summary": "Set whether one agent joins new projects",
+    "tags": [
+     "Teams"
+    ]
+   }
+  },
   "/teams/{teamId}/project-templates": {
    "get": {
     "description": "List the project templates of the team's workspace that are open to the team. Pass an id as templateId to create_project.",

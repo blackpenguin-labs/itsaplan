@@ -68,6 +68,7 @@ export default function TeamAiAgentFields({
   toolsBadge,
   revealedKey,
   onRevealedKey,
+  newProjectsReady,
   joinsNewProjects,
   onJoinsNewProjectsChange,
   newProjectsRoleId,
@@ -105,6 +106,7 @@ export default function TeamAiAgentFields({
   // API key section, and the way to drop it or replace it after a regenerate.
   revealedKey: string | null;
   onRevealedKey: (apiKey: string | null) => void;
+  newProjectsReady: boolean;
   joinsNewProjects: boolean;
   onJoinsNewProjectsChange?: (on: boolean) => void;
   newProjectsRoleId: number | null;
@@ -192,6 +194,7 @@ export default function TeamAiAgentFields({
       value={value}
       onChange={onChange}
       projects={projects}
+      newProjectsReady={newProjectsReady}
       joinsNewProjects={joinsNewProjects}
       onJoinsNewProjectsChange={onJoinsNewProjectsChange}
       newProjectsRoleId={newProjectsRoleId}

@@ -296,6 +296,72 @@ describe('teams', () => {
       expect((await defaults.get()).data?.defaultAgentIds).toEqual([plain.id, reader.id]);
     });
 
+    it('changes one agent and keeps a role another agent got meanwhile', async () => {
+      const { reader, plain, role, defaults } = await setupRoles();
+      await defaults.patch({ defaultAgentIds: [reader.id, plain.id], defaultAgentRoles: [] });
+      const plainRole = { agentId: plain.id, roleId: role.id };
+
+      // Both writers start from the same list, in which neither agent has a role.
+      const [restricted, saved] = await Promise.all([
+        defaults.agents({ agentId: plain.id }).patch({ joins: true, roleId: role.id }),
+        defaults.agents({ agentId: reader.id }).patch({ joins: true, roleId: role.id }),
+      ]);
+      expect([restricted.status, saved.status]).toEqual([200, 200]);
+      const both = (await defaults.get()).data!.defaultAgentRoles;
+      expect(both).toHaveLength(2);
+      expect(both).toContainEqual(plainRole);
+
+      const cleared = await defaults
+        .agents({ agentId: reader.id })
+        .patch({ joins: true, roleId: null });
+      expect(cleared.data).toEqual({
+        defaultAgentIds: [reader.id, plain.id],
+        defaultAgentRoles: [plainRole],
+      });
+      const left = await defaults.agents({ agentId: reader.id }).patch({ joins: false });
+      expect(left.data).toEqual({ defaultAgentIds: [plain.id], defaultAgentRoles: [plainRole] });
+    });
+
+    it('keeps the role of an agent that already joins when no role is sent', async () => {
+      const { reader, plain, role, defaults } = await setupRoles();
+
+      const saved = await defaults.agents({ agentId: reader.id }).patch({ joins: true });
+      expect(saved.data).toEqual({
+        defaultAgentIds: [plain.id, reader.id],
+        defaultAgentRoles: [{ agentId: reader.id, roleId: role.id }],
+      });
+    });
+
+    it('refuses a foreign role, a foreign agent and a member when changing one agent', async () => {
+      const { owner, teamId, reader, role, defaults } = await setupRoles();
+      const before = (await defaults.get()).data;
+      const other = await signUpClient();
+      const otherTeamId = (await other.api.teams.get()).data![0].id;
+      const foreignRole = (
+        await other.api
+          .teams({ teamId: otherTeamId })
+          .roles.post({ name: 'Foreign', permissions: {} })
+      ).data!;
+      await other.api.teams({ teamId: otherTeamId }).projects.post({ key: 'OTH', name: 'Other' });
+      const foreignAgent = (
+        await createAgent(other.api, 'OTH', { name: 'Other', username: 'other', kind: 'external' })
+      ).data!.agent;
+      const member = await addTeamMember(owner, teamId);
+
+      const one = defaults.agents({ agentId: reader.id });
+      expect((await one.patch({ joins: true, roleId: foreignRole.id })).status).toBe(400);
+      expect((await one.patch({ joins: true, roleId: 0 })).status).toBe(400);
+      expect((await one.patch({ joins: false, roleId: role.id })).status).toBe(400);
+      const foreign = await defaults.agents({ agentId: foreignAgent.id }).patch({ joins: true });
+      expect(foreign.status).toBe(404);
+      const asMember = await member.api
+        .teams({ teamId })
+        ['project-defaults'].agents({ agentId: reader.id })
+        .patch({ joins: false });
+      expect(asMember.status).toBe(403);
+      expect((await defaults.get()).data).toEqual(before);
+    });
+
     it('keeps the source agents when copying a project', async () => {
       const owner = await signUpClient();
       const teamId = (await owner.api.teams.get()).data![0].id;

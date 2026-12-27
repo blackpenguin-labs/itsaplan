@@ -230,3 +230,10 @@ export const updateTeamProjectDefaultsBody = t.Object({
     t.Array(t.Object({ agentId: t.Integer({ minimum: 1 }), roleId: t.Integer({ minimum: 1 }) })),
   ),
 });
+
+export const teamProjectDefaultParams = t.Object({ teamId: t.Numeric(), agentId: t.Numeric() });
+
+export const updateTeamProjectDefaultBody = t.Object({
+  joins: t.Boolean(),
+  roleId: t.Optional(t.Nullable(t.Integer({ minimum: 1 }))),
+});
