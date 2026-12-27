@@ -7,7 +7,7 @@ import { resetDb } from '#tests/helpers/db';
 import { createAgent } from '#tests/helpers/agents';
 import { setTestJobSettings } from '#tests/helpers/jobs';
 import { getRunnerAgent } from '../../../runner/service';
-import { renewCatalog } from '../../selection';
+import { advertise, renewCatalog } from '../../selection';
 
 // A member may pick the model and effort for one chat turn. Only a runner that advertised
 // the selection protocol on its authenticated claim gets such a turn, and the turn only
@@ -257,6 +257,37 @@ describe('chat selection', () => {
     await renewCatalog(runner!);
 
     expect((await db.select().from(agentChatCatalog))[0].expiresAt).toEqual(expiresAt);
+  });
+
+  it('rejects advertisement when the agent was renamed after the runner lookup', async () => {
+    const { apiKey, asOwner, agent } = await setup();
+    const runner = await getRunnerAgent(agent.userId);
+    expect(runner?.username).toBe(catalog.agent);
+
+    const renamed = await asOwner
+      .teams({ teamId: agent.teamId })
+      ['ai-agents']({ agentId: agent.id })
+      .patch({ username: 'agent-b' });
+    expect(renamed.status).toBe(200);
+
+    await expect(advertise(runner!, 'selection-v2', catalog)).rejects.toMatchObject({
+      status: 400,
+      code: 'CHAT_CATALOG_REJECTED',
+    });
+    expect(await db.select().from(agentChatCatalog)).toHaveLength(0);
+
+    const current = { ...catalog, agent: 'agent-b' };
+    expect((await claim(apiKey, 'selection-v2', current)).status).toBe(200);
+
+    await expect(advertise(runner!, 'selection-v2', catalog)).rejects.toMatchObject({
+      status: 400,
+      code: 'CHAT_CATALOG_REJECTED',
+    });
+    expect((await db.select().from(agentChatCatalog))[0].catalog).toEqual(current);
+    expect((await asOwner['ai-agents'].get()).data![0].chatSelection).toEqual({
+      default: current.default,
+      models: current.models,
+    });
   });
 
   it('fails a queued turn before execution if the runner no longer offers the choice', async () => {

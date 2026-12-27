@@ -36,10 +36,20 @@ export async function advertise(
     Buffer.byteLength(JSON.stringify(catalog)) > CATALOG_LIMIT
   )
     throw new HttpError(400, 'Invalid chat catalog', CATALOG_REJECTED);
-  await db
-    .insert(agentChatCatalog)
-    .values({ agentId: agent.id, catalog, expiresAt })
-    .onConflictDoUpdate({ target: agentChatCatalog.agentId, set: { catalog, expiresAt } });
+  const stored = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ id: aiAgent.id })
+      .from(aiAgent)
+      .where(and(eq(aiAgent.id, agent.id), eq(aiAgent.username, agent.username)))
+      .for('share');
+    if (!current) return false;
+    await tx
+      .insert(agentChatCatalog)
+      .values({ agentId: agent.id, catalog, expiresAt })
+      .onConflictDoUpdate({ target: agentChatCatalog.agentId, set: { catalog, expiresAt } });
+    return true;
+  });
+  if (!stored) throw new HttpError(400, 'Invalid chat catalog', CATALOG_REJECTED);
   return { version: catalog.models.length ? 2 : 0, catalog };
 }
 
