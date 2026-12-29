@@ -57,7 +57,7 @@ export interface GitSettings {
 
 // GIT_WEBHOOK_BASE_URL is the public origin for an instance whose API_URL is reachable
 // only from a private network.
-function webhookPayloadUrl(webhookId: string): string {
+export function webhookPayloadUrl(webhookId: string): string {
   const base = process.env.GIT_WEBHOOK_BASE_URL || process.env.API_URL;
   if (!base) throw new HttpError(500, 'API_URL is not configured');
   return `${base.replace(/\/+$/, '')}/webhooks/git/${webhookId}`;

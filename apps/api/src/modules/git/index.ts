@@ -10,6 +10,7 @@ import {
   AvailableGitRepositoryPageResponse,
   DevelopmentRepositoryResponse,
   GitProviderConnectionListResponse,
+  GitHubConnectionMigrationResponse,
   GitManagedRepositoryResponse,
   GitProviderConnectionResponse,
   GitAccountCheckResponse,
@@ -28,6 +29,7 @@ import {
   gitProviderConnectionParams,
   importRepositoryIssuesBody,
   managedRepositoryParams,
+  migrateGitHubConnectionBody,
   teamGitProviderConnectionParams,
   updateGitSettingsBody,
   updateManagedRepositoryBody,
@@ -48,6 +50,7 @@ import {
   reconcileManagedWebhooks,
   updateManagedRepository,
 } from './connections-service';
+import { migrateGitHubConnection } from './connection-migration';
 import { importRepositoryIssues } from './issue-sync';
 import {
   checkGitAccount,
@@ -85,6 +88,24 @@ export const gitSettingsRoutes = new Elysia({
       body: createGitProviderConnectionBody,
       response: { 201: GitProviderConnectionResponse, ...commonErrors, ...errors(502) },
       detail: { summary: 'Connect or rotate a team Git provider account' },
+    },
+  )
+  .post(
+    '/teams/:teamId/settings/git/connections/:connectionId/github-app-migration',
+    ({ membership, params, body, request }) => {
+      requireBrowserSession(request, 'GitHub App migrations require a browser session');
+      return migrateGitHubConnection(membership.teamId, params.connectionId, body);
+    },
+    {
+      teamOwner: true,
+      params: teamGitProviderConnectionParams,
+      body: migrateGitHubConnectionBody,
+      response: {
+        200: GitHubConnectionMigrationResponse,
+        ...commonErrors,
+        ...errors(409, 500, 502),
+      },
+      detail: { summary: 'Check or apply a GitHub PAT to App migration' },
     },
   )
   .get(
@@ -238,7 +259,7 @@ export const gitSettingsRoutes = new Elysia({
       permission: ['repositories', 'edit'],
       params: gitProviderConnectionParams,
       body: connectRepositoriesBody,
-      response: { 200: GitProviderConnectionResponse, ...commonErrors, ...errors(502) },
+      response: { 200: GitProviderConnectionResponse, ...commonErrors, ...errors(409, 502) },
       detail: {
         summary: 'Connect repositories and install their webhooks',
         description:

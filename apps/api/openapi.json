@@ -114131,6 +114131,27 @@
       },
       "description": "Not Found"
      },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
      "502": {
       "content": {
        "application/json": {
@@ -149092,6 +149113,360 @@
      }
     },
     "summary": "Disconnect a team Git provider account and its managed webhooks",
+    "tags": [
+     "Git"
+    ]
+   }
+  },
+  "/teams/{teamId}/settings/git/connections/{connectionId}/github-app-migration": {
+   "post": {
+    "description": "Check or apply a GitHub PAT to App migration. The request and response schemas below are generated from the validation used by the API.",
+    "operationId": "postTeamsByTeamIdSettingsGitConnectionsByConnectionIdGithub-app-migration",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "teamId",
+      "required": true,
+      "schema": {
+       "anyOf": [
+        {
+         "default": 0,
+         "format": "numeric",
+         "type": "string"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      }
+     },
+     {
+      "in": "path",
+      "name": "connectionId",
+      "required": true,
+      "schema": {
+       "anyOf": [
+        {
+         "default": 0,
+         "format": "numeric",
+         "type": "string"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "appId": {
+          "description": "GitHub App ID or client ID.",
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9._-]+$",
+          "type": "string"
+         },
+         "apply": {
+          "type": "boolean"
+         },
+         "installationId": {
+          "maxLength": 20,
+          "pattern": "^[1-9][0-9]*$",
+          "type": "string"
+         },
+         "privateKey": {
+          "description": "GitHub App private key in PEM format. Supply with appId and installationId instead of token.",
+          "maxLength": 16384,
+          "minLength": 1,
+          "type": "string",
+          "writeOnly": true
+         },
+         "repositoryIds": {
+          "items": {
+           "anyOf": [
+            {
+             "default": 0,
+             "format": "integer",
+             "type": "string"
+            },
+            {
+             "minimum": 1,
+             "type": "integer"
+            }
+           ],
+           "minimum": 1
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+         },
+         "retainPatRepositoryIds": {
+          "items": {
+           "anyOf": [
+            {
+             "default": 0,
+             "format": "integer",
+             "type": "string"
+            },
+            {
+             "minimum": 1,
+             "type": "integer"
+            }
+           ],
+           "minimum": 1
+          },
+          "maxItems": 50,
+          "type": "array",
+          "uniqueItems": true
+         }
+        },
+        "required": [
+         "appId",
+         "installationId",
+         "privateKey",
+         "repositoryIds",
+         "retainPatRepositoryIds",
+         "apply"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "applied": {
+           "type": "boolean"
+          },
+          "connectionId": {
+           "type": "number"
+          },
+          "repositories": {
+           "items": {
+            "properties": {
+             "fullName": {
+              "type": "string"
+             },
+             "id": {
+              "type": "number"
+             },
+             "projectKey": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "id",
+             "projectKey",
+             "fullName"
+            ],
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "retainedPatConnectionId": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "retainedPatRepositories": {
+           "items": {
+            "properties": {
+             "fullName": {
+              "type": "string"
+             },
+             "id": {
+              "type": "number"
+             },
+             "projectKey": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "id",
+             "projectKey",
+             "fullName"
+            ],
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "applied",
+          "connectionId",
+          "retainedPatConnectionId",
+          "repositories",
+          "retainedPatRepositories"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Check or apply a GitHub PAT to App migration",
     "tags": [
      "Git"
     ]

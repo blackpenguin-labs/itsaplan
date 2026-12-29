@@ -1,7 +1,12 @@
 import { instanceName } from '@repo/auth';
 import { HttpError } from '#shared/lib';
 import { assertPublicHttpUrl, pinnedFetch } from '#shared/net';
-import { evictInstallationToken, installationToken, type GitHubApp } from './github-app';
+import {
+  checkMigrationPermissions,
+  evictInstallationToken,
+  installationToken,
+  type GitHubApp,
+} from './github-app';
 import {
   PROVIDER_LABEL,
   githubIssueSnapshot,
@@ -979,6 +984,74 @@ function providerWebhookApi(
       config: { url: payloadUrl, content_type: 'json', insecure_ssl: '0', secret },
     }),
   };
+}
+
+export async function checkGitHubAppMigration(
+  input: ProviderConnectionInput & { githubApp: GitHubApp },
+  targets: {
+    externalId: string;
+    fullName: string;
+    webhookExternalId: string;
+    issueSync: string;
+    payloadUrl: string;
+  }[],
+): Promise<void> {
+  await checkMigrationPermissions(apiBase(input.provider, input.baseUrl), input.githubApp);
+  const read = async (path: string, message: string) => {
+    try {
+      const response = await providerRequest(input, path);
+      return record(await response.json());
+    } catch (error) {
+      throw new HttpError(error instanceof HttpError ? error.status : 502, message);
+    }
+  };
+  const expected = new Set(targets.map((target) => target.externalId));
+  const scope = await read(
+    '/installation/repositories?per_page=100',
+    'Could not verify the GitHub App repository selection.',
+  );
+  const granted = Array.isArray(scope?.repositories)
+    ? scope.repositories.map(readableRepository)
+    : [];
+  const repositories = new Map(granted.map((repo) => [repo?.externalId, repo]));
+  if (
+    scope?.total_count !== expected.size ||
+    granted.length !== expected.size ||
+    targets.some((target) => repositories.get(target.externalId)?.fullName !== target.fullName)
+  ) {
+    throw new HttpError(
+      400,
+      'The GitHub App installation must select exactly the migration repositories.',
+    );
+  }
+
+  await Promise.all(
+    targets.map(async (target) => {
+      const message = 'Could not verify the existing GitHub repository webhook.';
+      const hook = await read(
+        `${githubRepoPath(target.fullName)}/hooks/${encodeURIComponent(target.webhookExternalId)}`,
+        message,
+      );
+      const config = record(hook?.config);
+      const legacyUrl = new URL(target.payloadUrl);
+      legacyUrl.pathname = legacyUrl.pathname.replace(
+        /\/webhooks\/git\/([^/]+)$/,
+        '/webhooks/github/$1',
+      );
+      const events = Array.isArray(hook?.events) ? hook.events : [];
+      const requiredEvents = ['pull_request', 'check_run', 'create', 'delete'];
+      if (target.issueSync !== 'off') requiredEvents.push('issues', 'issue_comment');
+      if (
+        numericId(hook) !== target.webhookExternalId ||
+        hook?.active !== true ||
+        (config?.url !== target.payloadUrl && config?.url !== legacyUrl.href) ||
+        config?.content_type !== 'json' ||
+        requiredEvents.some((event) => !events.includes(event) && !events.includes('*'))
+      ) {
+        throw new HttpError(400, message);
+      }
+    }),
+  );
 }
 
 // Updates the hook stored as `webhookExternalId` in place, whatever URL it has now.

@@ -4,6 +4,8 @@ import {
   gitProviderConnection,
   gitRepositoryLabel,
   project,
+  team,
+  type DbExecutor,
 } from '@repo/db';
 import { decryptSecret, encryptSecret, type EncryptedSecret } from '@repo/crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
@@ -483,34 +485,46 @@ export async function connectGitProvider(
   // A team can hold several connections of one account: the migration from
   // project-owned connections keeps each project's token. Saving the account
   // rotates all of them.
-  let rows = await db
-    .update(gitProviderConnection)
-    .set({ ...encrypted, githubAppId: credentials.githubAppId, updatedAt: new Date() })
-    .where(
-      and(
-        eq(gitProviderConnection.teamId, teamId),
-        eq(gitProviderConnection.provider, input.provider),
-        eq(gitProviderConnection.baseUrl, baseUrl),
-        installationId
-          ? eq(gitProviderConnection.githubInstallationId, installationId)
-          : and(
-              isNull(gitProviderConnection.githubInstallationId),
-              eq(gitProviderConnection.accountLogin, accountLogin),
-            ),
-        // A personal workspace has its owner's name, so a workspace's access token and its
-        // owner's API token are separate connections.
-        workspace
-          ? eq(gitProviderConnection.workspace, workspace)
-          : isNull(gitProviderConnection.workspace),
-      ),
-    )
-    .returning({ id: gitProviderConnection.id });
-  if (rows.length === 0) {
-    rows = await db
+  const save = async (executor: DbExecutor) => {
+    const rows = await executor
+      .update(gitProviderConnection)
+      .set({ ...encrypted, githubAppId: credentials.githubAppId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(gitProviderConnection.teamId, teamId),
+          eq(gitProviderConnection.provider, input.provider),
+          eq(gitProviderConnection.baseUrl, baseUrl),
+          installationId
+            ? eq(gitProviderConnection.githubInstallationId, installationId)
+            : and(
+                isNull(gitProviderConnection.githubInstallationId),
+                eq(gitProviderConnection.accountLogin, accountLogin),
+              ),
+          // A personal workspace has its owner's name, so a workspace's access token and its
+          // owner's API token are separate connections.
+          workspace
+            ? eq(gitProviderConnection.workspace, workspace)
+            : isNull(gitProviderConnection.workspace),
+        ),
+      )
+      .returning({ id: gitProviderConnection.id });
+    if (rows.length) return rows;
+    return executor
       .insert(gitProviderConnection)
       .values({ teamId, accountLogin, ...credentials })
       .returning({ id: gitProviderConnection.id });
-  }
+  };
+  const rows =
+    input.provider === 'github'
+      ? await db.transaction(async (tx) => {
+          await tx
+            .select({ id: team.id })
+            .from(team)
+            .where(eq(team.id, teamId))
+            .for('no key update');
+          return save(tx);
+        })
+      : await save(db);
   const connectionId = rows[0]?.id;
   if (!connectionId) throw new HttpError(500, 'Provider connection was not stored');
   for (const row of rows) {
@@ -658,7 +672,8 @@ export async function connectRepositories(
   const ids = [...new Set(externalIds.map((id) => id.trim()).filter(Boolean))];
   if (ids.length === 0) throw new HttpError(400, 'Select at least one repository');
   if (ids.length > 50) throw new HttpError(400, 'Select at most 50 repositories');
-  const connection = await connectionSecret(connectionId, projectId);
+  const teamId = await projectTeamId(projectId);
+  const connection = await teamConnectionSecret(connectionId, teamId);
   const existing = await db
     .select({ externalId: gitManagedRepository.externalId })
     .from(gitManagedRepository)
@@ -671,18 +686,21 @@ export async function connectRepositories(
     );
   const existingIds = new Set(existing.map((repo) => repo.externalId));
   const settings = await getOrCreateGitSettings(projectId);
-  for (const externalId of ids) {
-    if (existingIds.has(externalId)) continue;
-    const repository = await getProviderRepository(connection, externalId);
+  const attach = async (
+    executor: DbExecutor,
+    input: ProviderConnectionInput,
+    externalId: string,
+  ) => {
+    const repository = await getProviderRepository(input, externalId);
     const webhookExternalId = await installProviderWebhook(
-      connection,
+      input,
       repository,
       settings.payloadUrl,
       settings.secret,
       null,
       false,
     );
-    await db.insert(gitManagedRepository).values({
+    await executor.insert(gitManagedRepository).values({
       projectId,
       connectionId,
       externalId: repository.externalId,
@@ -690,6 +708,29 @@ export async function connectRepositories(
       webUrl: repository.webUrl,
       webhookExternalId,
     });
+  };
+  for (const externalId of ids) {
+    if (existingIds.has(externalId)) continue;
+    if (connection.provider === 'github' && !connection.githubApp) {
+      // Hold the PAT connection stable until the assignment is visible to a migration.
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(gitProviderConnection)
+          .where(
+            and(
+              eq(gitProviderConnection.id, connectionId),
+              eq(gitProviderConnection.teamId, teamId),
+            ),
+          )
+          .for('share');
+        if (!row || row.githubInstallationId)
+          throw new HttpError(409, 'The GitHub PAT connection changed. Reload the repositories.');
+        await attach(tx, secretOf(row), externalId);
+      });
+    } else {
+      await attach(db, connection, externalId);
+    }
   }
   return connectionDto(projectId, connectionId);
 }

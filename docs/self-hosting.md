@@ -114,6 +114,8 @@ project's secret. Auth, email links, the browser and MCP keep using `API_URL`.
 
 ### Connect repositories with a GitHub App
 
+For a PAT connection with existing repository assignments, use the [GitHub App migration](github-app-migration.md).
+
 1. In GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**.
    Enter a name and homepage URL. Leave the app webhook inactive. Plan creates a webhook
    for each connected repository.
@@ -133,8 +135,8 @@ project's secret. Auth, email links, the browser and MCP keep using `API_URL`.
 5. Enable the Git integration in the project and select repositories. To add more, grant the
    installation access in GitHub and select them in the project.
 
-**Before running an older build**, remove all GitHub App connections in every team's
-**Git** settings. Builds without GitHub App support treat the stored private key as an access token.
+**Before running a build without GitHub App support**, follow the [migration rollback](github-app-migration.md#roll-back) for any converted PAT connections.
+Remove other GitHub App connections in the team's **Git** settings. Older builds treat the stored private key as an access token.
 
 ### Client IP
 
