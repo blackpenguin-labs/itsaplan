@@ -1,5 +1,6 @@
 import { createHmac, generateKeyPairSync, randomInt } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { auth } from '@repo/auth';
 import { decryptSecret } from '@repo/crypto';
 import {
   db,
@@ -9,13 +10,16 @@ import {
   gitProviderConnection,
   gitRepositoryLabel,
   issueActivity,
+  project,
   projectSetting,
 } from '@repo/db';
 import { eq, sql } from 'drizzle-orm';
+import * as net from '#shared/net';
 import { app } from '../../../../app';
-import { authedApi, createProject } from '#tests/helpers/app';
+import { apiKeyApi, authedApi, createProject } from '#tests/helpers/app';
 import { signUpTestUser } from '#tests/helpers/auth';
 import { resetDb } from '#tests/helpers/db';
+import { evictInstallationToken } from '../../github-app';
 
 function generatePem() {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -36,98 +40,127 @@ function fakeGitHub() {
     events: string[];
   }[] = [];
   const pat = crypto.randomUUID();
+  const issuedTokens = new Set<string>();
   const state = {
     mints: 0,
     reject: false,
     token: '',
-    missing: false,
     forbidden: false,
     issuesPermission: 'write',
     expired: false,
     repositorySelection: 'selected',
+    selected: [repository],
+    actionsPermission: 'read' as string | undefined,
+    contentsPermission: 'read',
+    extraPermissions: {},
+    activeHook: true,
+    wrongHookId: false,
+    beforeHookRead: async () => {},
+    beforeRepositoryRead: async () => {},
   };
   const changes: string[] = [];
-  const server = Bun.serve({
-    hostname: 'localhost',
-    port: 0,
-    async fetch(request) {
-      const { pathname, searchParams } = new URL(request.url);
-      const path = pathname.slice('/api/v3'.length);
-      if (
-        path === `/app/installations/${installationId}/access_tokens` &&
-        request.method === 'POST'
-      ) {
-        state.mints++;
-        if (state.reject) return new Response(null, { status: 401 });
-        state.token = crypto.randomUUID();
-        return Response.json(
-          {
-            token: state.token,
-            expires_at: new Date(Date.now() + (state.expired ? -3600000 : 3600000)).toISOString(),
-            repository_selection: state.repositorySelection,
-            permissions: {
-              repository_hooks: 'write',
-              metadata: 'read',
-              contents: 'read',
-              issues: state.issuesPermission,
-              pull_requests: 'write',
-            },
+  const origin = 'http://localhost';
+  async function fetchGitHub(request: Request) {
+    const { pathname, searchParams } = new URL(request.url);
+    const path = pathname.slice('/api/v3'.length);
+    if (
+      path === `/app/installations/${installationId}/access_tokens` &&
+      request.method === 'POST'
+    ) {
+      state.mints++;
+      if (state.reject) return new Response(null, { status: 401 });
+      state.token = crypto.randomUUID();
+      issuedTokens.add(state.token);
+      return Response.json(
+        {
+          token: state.token,
+          expires_at: new Date(Date.now() + (state.expired ? -3600000 : 3600000)).toISOString(),
+          repository_selection: state.repositorySelection,
+          permissions: {
+            repository_hooks: 'write',
+            metadata: 'read',
+            contents: state.contentsPermission,
+            actions: state.actionsPermission,
+            ...state.extraPermissions,
+            issues: state.issuesPermission,
+            pull_requests: 'write',
           },
-          { status: 201 },
-        );
+        },
+        { status: 201 },
+      );
+    }
+    const authorization = request.headers.get('authorization');
+    const personal = authorization === `Bearer ${pat}`;
+    if (!state.token) issuedTokens.clear();
+    if (!personal && !issuedTokens.has(authorization?.slice('Bearer '.length) ?? ''))
+      return new Response(null, { status: 401 });
+    if (personal && path === '/user') return Response.json({ id: 1, login: 'example' });
+    if (path === '/installation/repositories' && !searchParams.has('affiliation'))
+      return Response.json({ total_count: state.selected.length, repositories: state.selected });
+    for (const repo of [repository, archived]) {
+      if (path === `/repositories/${repo.id}` && (personal || repo === repository)) {
+        await state.beforeRepositoryRead();
+        return Response.json({ ...repo, permissions: { admin: personal } });
       }
-      const authorization = request.headers.get('authorization');
-      const personal = authorization === `Bearer ${pat}`;
-      if (!personal && (!state.token || authorization !== `Bearer ${state.token}`))
-        return new Response(null, { status: 401 });
-      if (personal && path === '/user') return Response.json({ id: 1, login: 'example' });
-      if (path === '/installation/repositories' && !searchParams.has('affiliation'))
-        return Response.json(
-          state.missing
-            ? { total_count: 0, repositories: [] }
-            : { total_count: 1, repositories: [repository] },
-        );
-      for (const repo of [repository, archived]) {
-        if (path === `/repositories/${repo.id}` && (personal || repo === repository))
-          return Response.json({ ...repo, permissions: { admin: personal } });
-        const base = `/repos/${repo.full_name}`;
-        if (path === `${base}/labels`) return Response.json([{ name: 'bug' }]);
-        if (path === `${base}/hooks`) {
-          if (request.method === 'GET') return Response.json([]);
-          if (request.method === 'POST') {
-            hooks.push({ ...(await request.json()), repositoryId: repo.id });
-            return Response.json({ id: hooks.length }, { status: 201 });
-          }
-        }
-        if (path.startsWith(`${base}/hooks/`)) {
-          const id = Number(path.split('/').at(-1));
-          const hook = hooks[id - 1];
-          if (hook?.repositoryId !== repo.id) return new Response(null, { status: 404 });
-          if (request.method === 'PATCH') {
-            Object.assign(hook, await request.json());
-            return Response.json({ id });
-          }
-          if (request.method === 'GET') {
-            if (state.forbidden) return new Response(null, { status: 403 });
-            return Response.json({
-              id,
-              active: true,
-              events: hook.events,
-              config: { url: hook.config.url, content_type: hook.config.content_type },
-            });
-          }
-        }
-        if (path === `${base}/issues/1` && request.method === 'PATCH') {
-          if (personal) return Response.json({ message: 'Forbidden' }, { status: 403 });
-          const body = (await request.json()) as { state: string };
-          changes.push(body.state);
-          return Response.json({ state: body.state });
+      const base = `/repos/${repo.full_name}`;
+      if (path === `${base}/labels`) return Response.json([{ name: 'bug' }]);
+      if (path === `${base}/hooks`) {
+        if (request.method === 'GET') return Response.json([]);
+        if (request.method === 'POST') {
+          hooks.push({ ...(await request.json()), repositoryId: repo.id });
+          return Response.json({ id: hooks.length }, { status: 201 });
         }
       }
-      return new Response(null, { status: 404 });
-    },
+      if (path.startsWith(`${base}/hooks/`)) {
+        const id = Number(path.split('/').at(-1));
+        const hook = hooks[id - 1];
+        if (hook?.repositoryId !== repo.id) return new Response(null, { status: 404 });
+        if (request.method === 'PATCH') {
+          Object.assign(hook, await request.json());
+          return Response.json({ id });
+        }
+        if (request.method === 'GET') {
+          await state.beforeHookRead();
+          if (state.forbidden) return new Response(null, { status: 403 });
+          return Response.json({
+            id: state.wrongHookId ? id + 1 : id,
+            active: state.activeHook,
+            events: hook.events,
+            config: { url: hook.config.url, content_type: hook.config.content_type },
+          });
+        }
+      }
+      if (path === `${base}/issues/1` && request.method === 'PATCH') {
+        if (personal) return Response.json({ message: 'Forbidden' }, { status: 403 });
+        const body = (await request.json()) as { state: string };
+        changes.push(body.state);
+        return Response.json({ state: body.state });
+      }
+    }
+    return new Response(null, { status: 404 });
+  }
+  const transport = spyOn(net, 'pinnedFetch').mockImplementation((url, init) => {
+    if (new URL(url).origin !== origin) throw new Error('Unexpected GitHub test request');
+    return fetchGitHub(
+      new Request(url, {
+        method: init?.method,
+        headers: init?.headers,
+        body: init?.body?.toString(),
+      }),
+    );
   });
-  return { server, repository, archived, hooks, state, pat, changes, installationId };
+  return {
+    origin,
+    transport,
+    repository,
+    archived,
+    hooks,
+    state,
+    pat,
+    changes,
+    installationId,
+    issuedTokens,
+  };
 }
 
 describe('Team GitHub App connections', () => {
@@ -139,23 +172,25 @@ describe('Team GitHub App connections', () => {
     fake = fakeGitHub();
   });
   afterEach(() => {
-    fake.server.stop(true);
+    fake.transport.mockRestore();
     process.env.NODE_ENV = environment;
   });
 
   async function setup() {
-    const owner = authedApi((await signUpTestUser()).cookie);
+    const user = await signUpTestUser();
+    const owner = authedApi(user.cookie);
     const projectKey = 'DEMO';
     const teamId = (await createProject(owner, { key: projectKey, name: 'Demo' })).data!.teamId;
     const input = {
       provider: 'github' as const,
-      baseUrl: fake.server.url.origin,
+      baseUrl: fake.origin,
       appId: crypto.randomUUID(),
       installationId: fake.installationId,
       privateKey: generatePem(),
     };
     return {
       input,
+      user,
       owner,
       projectKey,
       teamId,
@@ -221,7 +256,7 @@ describe('Team GitHub App connections', () => {
   });
 
   async function setupMigration() {
-    const { input, owner, projectKey, connections, git, teamId } = await setup();
+    const { input, user, owner, projectKey, connections, git, teamId } = await setup();
     const archived = (await createProject(owner, { key: 'OLD', name: 'Archive' })).data!;
     const saved = await connections.post({
       provider: input.provider,
@@ -257,6 +292,10 @@ describe('Team GitHub App connections', () => {
     };
     return {
       owner,
+      user,
+      input,
+      connections,
+      archivedProjectId: archived.id,
       teamId,
       projectKey,
       git,
@@ -317,6 +356,18 @@ describe('Team GitHub App connections', () => {
     expect((await s.owner.issues({ issueId: issue.id }).patch({ columnId: open.id })).status).toBe(
       200,
     );
+
+    for (const links of [gitIssueLink, gitCommentLink]) {
+      await db
+        .update(links)
+        .set({ repositoryId: s.archivedId })
+        .where(eq(links.repositoryId, s.repositoryId));
+      expect((await s.migration.post(s.request)).status).toBe(409);
+      await db
+        .update(links)
+        .set({ repositoryId: s.repositoryId })
+        .where(eq(links.repositoryId, s.archivedId));
+    }
 
     const hook = fake.hooks[0]!;
     const body = JSON.stringify({
@@ -397,6 +448,24 @@ describe('Team GitHub App connections', () => {
     expect(fake.hooks).toHaveLength(2);
     expect(await deliver()).toMatchObject({ ok: true, handled: 'duplicate' });
 
+    const [storedApp] = await db
+      .select()
+      .from(gitProviderConnection)
+      .where(eq(gitProviderConnection.id, s.connectionId));
+    for (const token of fake.issuedTokens) {
+      evictInstallationToken(
+        `${fake.origin}/api/v3`,
+        { ...storedApp!, appId: s.input.appId, installationId: fake.installationId },
+        token,
+      );
+    }
+    const mints = fake.state.mints;
+    const listed = await s.git
+      .connections({ connectionId: s.connectionId })
+      .repositories.get({ query: {} });
+    expect(listed.data?.repositories).toMatchObject([{ externalId: String(fake.repository.id) }]);
+    expect(fake.state.mints).toBe(mints + 1);
+
     expect(
       (await s.owner.issues({ issueId: issue.id }).patch({ columnId: closed.id })).status,
     ).toBe(200);
@@ -444,13 +513,37 @@ describe('Team GitHub App connections', () => {
     fake.state.issuesPermission = 'read';
     expect((await s.migration.post(apply)).status).toBe(400);
     fake.state.issuesPermission = 'write';
-    fake.state.missing = true;
+    fake.state.actionsPermission = undefined;
     expect((await s.migration.post(apply)).status).toBe(400);
-    fake.state.missing = false;
+    fake.state.actionsPermission = 'write';
+    expect((await s.migration.post(apply)).status).toBe(400);
+    fake.state.actionsPermission = 'read';
+    fake.state.contentsPermission = 'write';
+    expect((await s.migration.post(apply)).status).toBe(400);
+    fake.state.contentsPermission = 'read';
+    fake.state.extraPermissions = { administration: 'read' };
+    expect((await s.migration.post(apply)).status).toBe(400);
+    fake.state.extraPermissions = {};
+    for (const selection of [[], [fake.archived], [fake.repository, fake.archived]]) {
+      fake.state.selected = selection;
+      expect((await s.migration.post(apply)).status).toBe(400);
+    }
+    fake.state.selected = [fake.repository];
     fake.state.forbidden = true;
     expect((await s.migration.post(apply)).status).toBe(400);
     fake.state.forbidden = false;
-    const originalEvents = fake.hooks[0]!.events;
+    const hook = fake.hooks[0]!;
+    const originalUrl = hook.config.url;
+    hook.config.url = 'https://example.com/webhook';
+    expect((await s.migration.post(apply)).status).toBe(400);
+    hook.config.url = originalUrl;
+    fake.state.activeHook = false;
+    expect((await s.migration.post(apply)).status).toBe(400);
+    fake.state.activeHook = true;
+    fake.state.wrongHookId = true;
+    expect((await s.migration.post(apply)).status).toBe(400);
+    fake.state.wrongHookId = false;
+    const originalEvents = hook.events;
     fake.hooks[0]!.events = ['push'];
     expect((await s.migration.post(apply)).status).toBe(400);
     fake.hooks[0]!.events = originalEvents;
@@ -470,6 +563,112 @@ describe('Team GitHub App connections', () => {
       await db.execute(sql`alter table git_provider_connection drop constraint test_pat_only`);
     }
     expect((await s.migration.post(apply)).status).toBe(200);
+  });
+
+  it('limits migration to a browser owner and an eligible source and PAT group', async () => {
+    const s = await setupMigration();
+    const key = await auth.api.createApiKey({ body: { userId: s.user.userId, name: 'Test' } });
+    const withKey = apiKeyApi(key.key)
+      .teams({ teamId: s.teamId })
+      .settings.git.connections({ connectionId: s.connectionId })['github-app-migration'];
+    expect((await withKey.post(s.request)).status).toBe(403);
+
+    const other = authedApi((await signUpTestUser()).cookie);
+    const otherProject = (await createProject(other, { key: 'OTHER', name: 'Other' })).data!;
+    const otherTeam = other.teams({ teamId: otherProject.teamId }).settings.git.connections;
+    expect(
+      (await otherTeam({ connectionId: s.connectionId })['github-app-migration'].post(s.request))
+        .status,
+    ).toBe(404);
+    await db.update(project).set({ archivedAt: null }).where(eq(project.id, s.archivedProjectId));
+    expect((await s.migration.post(s.request)).status).toBe(409);
+    await db
+      .update(project)
+      .set({ archivedAt: new Date() })
+      .where(eq(project.id, s.archivedProjectId));
+    await db
+      .update(gitManagedRepository)
+      .set({ issueSync: 'two_way' })
+      .where(eq(gitManagedRepository.id, s.archivedId));
+    expect((await s.migration.post(s.request)).status).toBe(409);
+    await db
+      .update(gitManagedRepository)
+      .set({ issueSync: 'off', externalId: String(fake.repository.id) })
+      .where(eq(gitManagedRepository.id, s.archivedId));
+    const overlapping = await s.migration.post(s.request);
+    expect(overlapping.status).toBe(409);
+    expect(overlapping.error?.value).toMatchObject({
+      error: 'A GitHub repository cannot belong to both migration groups.',
+    });
+    expect(fake.state.mints).toBe(0);
+    await db
+      .update(gitManagedRepository)
+      .set({ externalId: String(fake.archived.id) })
+      .where(eq(gitManagedRepository.id, s.archivedId));
+
+    const appConnection = await s.connections.post(s.input);
+    expect(appConnection.status).toBe(201);
+    const wrongSource = await s
+      .connections({ connectionId: appConnection.data!.id })
+      ['github-app-migration'].post(s.request);
+    expect(wrongSource.status).toBe(409);
+    expect(wrongSource.error?.value).toMatchObject({ error: 'Select a GitHub PAT connection.' });
+    const connectedInstallation = await s.migration.post(s.request);
+    expect(connectedInstallation.status).toBe(409);
+    expect(connectedInstallation.error?.value).toMatchObject({
+      error: 'The GitHub App installation already has a connection.',
+    });
+  });
+
+  it('allows issue creation and rejects a changed inventory during a delayed webhook check', async () => {
+    const s = await setupMigration();
+    const project = s.owner.projects({ projectKey: s.projectKey });
+    const columnId = (await project.get()).data!.columns[0]!.id;
+    const checking = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    fake.state.beforeHookRead = async () => {
+      checking.resolve();
+      await resume.promise;
+    };
+    const apply = s.migration.post({ ...s.request, apply: true });
+    try {
+      await checking.promise;
+      const issue = await Promise.race([
+        project.issues.post({ columnId, title: 'Created during migration check' }),
+        Bun.sleep(2000).then(() => null),
+      ]);
+      expect(issue?.status).toBe(201);
+      const attached = await s.git.connections({ connectionId: s.connectionId }).repositories.post({
+        externalIds: [String(fake.archived.id)],
+      });
+      expect(attached.status).toBe(200);
+    } finally {
+      resume.resolve();
+      await apply;
+    }
+    expect((await apply).status).toBe(409);
+  });
+
+  it('rejects a PAT attachment whose connection migrates during the provider request', async () => {
+    const s = await setupMigration();
+    const reading = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    fake.state.beforeRepositoryRead = async () => {
+      reading.resolve();
+      await resume.promise;
+    };
+    const attach = s.git.connections({ connectionId: s.connectionId }).repositories.post({
+      externalIds: [String(fake.archived.id)],
+    });
+    try {
+      await reading.promise;
+      expect((await s.migration.post({ ...s.request, apply: true })).status).toBe(200);
+    } finally {
+      resume.resolve();
+      expect((await attach).status).toBe(409);
+    }
+    expect(await db.select().from(gitManagedRepository)).toHaveLength(2);
+    expect(fake.hooks).toHaveLength(2);
   });
 
   it('refreshes a rejected installation token on the next request', async () => {

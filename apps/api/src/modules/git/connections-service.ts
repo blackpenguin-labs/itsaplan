@@ -686,50 +686,41 @@ export async function connectRepositories(
     );
   const existingIds = new Set(existing.map((repo) => repo.externalId));
   const settings = await getOrCreateGitSettings(projectId);
-  const attach = async (
-    executor: DbExecutor,
-    input: ProviderConnectionInput,
-    externalId: string,
-  ) => {
-    const repository = await getProviderRepository(input, externalId);
-    const webhookExternalId = await installProviderWebhook(
-      input,
-      repository,
-      settings.payloadUrl,
-      settings.secret,
-      null,
-      false,
-    );
-    await executor.insert(gitManagedRepository).values({
-      projectId,
-      connectionId,
-      externalId: repository.externalId,
-      fullName: repository.fullName,
-      webUrl: repository.webUrl,
-      webhookExternalId,
-    });
-  };
   for (const externalId of ids) {
     if (existingIds.has(externalId)) continue;
+    const repository = await getProviderRepository(connection, externalId);
+    const attach = async (executor: DbExecutor, input: ProviderConnectionInput) => {
+      const webhookExternalId = await installProviderWebhook(
+        input,
+        repository,
+        settings.payloadUrl,
+        settings.secret,
+        null,
+        false,
+      );
+      await executor.insert(gitManagedRepository).values({
+        projectId,
+        connectionId,
+        externalId: repository.externalId,
+        fullName: repository.fullName,
+        webUrl: repository.webUrl,
+        webhookExternalId,
+      });
+    };
     if (connection.provider === 'github' && !connection.githubApp) {
-      // Hold the PAT connection stable until the assignment is visible to a migration.
+      // Serialize webhook installation with migration so a rejected attachment creates no hook.
       await db.transaction(async (tx) => {
         const [row] = await tx
           .select()
           .from(gitProviderConnection)
-          .where(
-            and(
-              eq(gitProviderConnection.id, connectionId),
-              eq(gitProviderConnection.teamId, teamId),
-            ),
-          )
+          .where(eq(gitProviderConnection.id, connectionId))
           .for('share');
-        if (!row || row.githubInstallationId)
+        if (!row || row.teamId !== teamId || row.githubInstallationId)
           throw new HttpError(409, 'The GitHub PAT connection changed. Reload the repositories.');
-        await attach(tx, secretOf(row), externalId);
+        await attach(tx, secretOf(row));
       });
     } else {
-      await attach(db, connection, externalId);
+      await attach(db, connection);
     }
   }
   return connectionDto(projectId, connectionId);

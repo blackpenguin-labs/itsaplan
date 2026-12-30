@@ -2,9 +2,9 @@ import { instanceName } from '@repo/auth';
 import { HttpError } from '#shared/lib';
 import { assertPublicHttpUrl, pinnedFetch } from '#shared/net';
 import {
-  checkMigrationPermissions,
   evictInstallationToken,
   installationToken,
+  migrationInstallationToken,
   type GitHubApp,
 } from './github-app';
 import {
@@ -996,16 +996,21 @@ export async function checkGitHubAppMigration(
     payloadUrl: string;
   }[],
 ): Promise<void> {
-  await checkMigrationPermissions(apiBase(input.provider, input.baseUrl), input.githubApp);
+  const token = await migrationInstallationToken(
+    apiBase(input.provider, input.baseUrl),
+    input.githubApp,
+  );
+  const credentials = { provider: input.provider, baseUrl: input.baseUrl, token };
   const read = async (path: string, message: string) => {
     try {
-      const response = await providerRequest(input, path);
+      const response = await providerRequest(credentials, path);
       return record(await response.json());
     } catch (error) {
       throw new HttpError(error instanceof HttpError ? error.status : 502, message);
     }
   };
   const expected = new Set(targets.map((target) => target.externalId));
+  // The migration accepts at most 50 assignments. A larger total fails the exact match.
   const scope = await read(
     '/installation/repositories?per_page=100',
     'Could not verify the GitHub App repository selection.',

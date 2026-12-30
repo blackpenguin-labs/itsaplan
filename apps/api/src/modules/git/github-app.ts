@@ -129,20 +129,27 @@ export async function installationToken(api: string, app: GitHubApp): Promise<st
   return (await cachedInstallationToken(api, app)).token;
 }
 
-export async function checkMigrationPermissions(api: string, app: GitHubApp): Promise<void> {
-  const { permissions, repositorySelection } = await cachedInstallationToken(api, app);
+export async function migrationInstallationToken(api: string, app: GitHubApp): Promise<string> {
+  const { token, permissions, repositorySelection } = await cachedInstallationToken(api, app);
   if (repositorySelection !== 'selected') {
     throw new HttpError(400, 'Install the GitHub App on selected repositories.');
   }
-  if (
-    permissions.metadata !== 'read' ||
-    !['read', 'write'].includes(permissions.contents ?? '') ||
-    permissions.issues !== 'write' ||
-    permissions.pull_requests !== 'write'
-  ) {
+  const requiredPermissions = {
+    metadata: 'read',
+    contents: 'read',
+    actions: 'read',
+    issues: 'write',
+    pull_requests: 'write',
+    repository_hooks: 'write',
+  };
+  if (Object.entries(requiredPermissions).some(([name, access]) => permissions[name] !== access)) {
     throw new HttpError(
       400,
-      'Grant the GitHub App Metadata and Contents read access and Issues and Pull requests read and write access.',
+      'Grant exactly read access for Metadata, Contents and Actions, and read and write access for Issues, Pull requests and Webhooks.',
     );
   }
+  if (Object.keys(permissions).some((name) => !Object.hasOwn(requiredPermissions, name))) {
+    throw new HttpError(400, 'Remove additional GitHub App permissions before migrating.');
+  }
+  return token;
 }
