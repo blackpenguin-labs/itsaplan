@@ -34,10 +34,6 @@
   "notes": "یادداشت‌ها",
   "documents": "مستندات",
   "aiTeam": "تیم AI",
-  "firstAgent": {
-    "add": "افزودن اولین ایجنت",
-    "text": "تسک‌ها را به آن واگذار کنید، در دیدگاه‌ها منشنش کنید یا با آن گفتگو کنید."
-  },
   "aiAgents": "ایجنت‌های AI",
   "members": "اعضا",
   "public": "پیوندهای عمومی",
@@ -52,6 +48,7 @@
   "api": "API",
   "mcpServer": "سرور MCP",
   "godMode": "حالت God",
+  "godModeProblems": "حالت God: مشکلات پیکربندی",
   "godModeSection": "حالت God: {section}",
   "instanceSettings": "تنظیمات سامانه",
   "backToApp": "بازگشت به اپ",
@@ -60,12 +57,22 @@
   "noProjects": "هنوز پروژه‌ای نیست",
   "newTeam": "تیم جدید",
   "manageTeams": "مدیریت تیم‌ها",
+  "teamHint": "تیم افراد و پروژه‌هایی را که روی آن‌ها کار می‌کنند کنار هم می‌آورد.",
+  "projectHint": "پروژه تسک‌ها، سیکل‌ها، ابتکارها، مستندات و یادداشت‌های یک محصول یا هدف را کنار هم می‌آورد.",
+  "firstTeam": {
+    "title": "با اولین تیم خود شروع کنید",
+    "memberTitle": "هنوز در هیچ تیمی نیستید"
+  },
+  "firstProject": {
+    "title": "اولین پروژه را اضافه کنید",
+    "memberTitle": "هنوز در هیچ پروژه‌ای از این تیم نیستید"
+  },
   "role": "نقش: {role}",
   "search": "جستجو یا اجرای دستور…",
   "searchHint": "جستجو یا اجرای دستور ({key})",
   "newIssueHint": "تسک جدید ({key})",
-  "agentsPanel": "چت هوش مصنوعی و اجراهای ایجنت",
-  "runningRuns": "{count, plural, one {# اجرا} other {# اجرا}} در حال کار",
+  "agentsPanel": "چت هوش مصنوعی و نشست‌های ایجنت",
+  "runningRuns": "{count, plural, one {# نشست} other {# نشست}} در حال کار",
   "sections": "بخش‌ها",
   "groups": {
     "project": "پروژه",
@@ -101,8 +108,8 @@
   },
   "boards": "بردها",
   "acrossProjects": "در همه پروژه‌ها",
-  "agentRuns": "اجراهای ایجنت",
-  "allRuns": "همه اجراها",
+  "agentRuns": "نشست‌های ایجنت",
+  "allRuns": "همه نشست‌ها",
   "agents": "ایجنت‌ها",
   "findProject": "یافتن پروژه",
   "resizeSidebar": "برای تغییر اندازه نوار کناری بکشید، برای بازنشانی دوبار کلیک کنید",

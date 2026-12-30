@@ -1,5 +1,5 @@
 import { t } from 'elysia';
-import { isoDate } from '#shared/schemas';
+import { isoDate, PrioritySchema } from '#shared/schemas';
 import { pageQueryFields, pageResponse } from '#shared/pagination';
 import { ActivityPayloadResponse } from '#shared/activity';
 import { BurnupDto } from '#modules/analytics/model';
@@ -68,8 +68,8 @@ const homeQueryFields = {
   ids: t.Optional(
     t.String({
       description:
-        'Comma-separated project ids. Narrows the list to the initiatives their teams lead ' +
-        'and those holding their issues.',
+        'Comma-separated project ids. Narrows the list to the initiatives holding their ' +
+        'issues, and those their teams lead that hold no issue of the lead team’s open projects.',
     }),
   ),
 };
@@ -147,7 +147,11 @@ export const InitiativeLabelOptionsResponse = t.Object({
 export const initiativeOptionsQuery = t.Object({
   search: t.Optional(t.String({ description: 'Match by title.' })),
   include: t.Optional(
-    t.Numeric({ description: 'Keep this initiative in the list even when it is closed.' }),
+    t.String({
+      description:
+        'Comma-separated initiative ids. Keeps these in the list even when they are closed, or ' +
+        'when only another project of the team lists them.',
+    }),
   ),
 });
 
@@ -318,7 +322,7 @@ const initiativeFields = {
   description: t.Optional(t.String()),
   status: t.Optional(InitiativeStatus),
   ownerUserId: t.Optional(t.Nullable(t.String({ description: 'A person of the workspace.' }))),
-  priority: t.Optional(t.Nullable(t.String({ description: 'urgent, high, medium or low.' }))),
+  priority: t.Optional(t.Nullable(PrioritySchema)),
   startDate: t.Optional(t.Nullable(isoDate())),
   targetDate: t.Optional(t.Nullable(isoDate())),
   labelIds: t.Optional(

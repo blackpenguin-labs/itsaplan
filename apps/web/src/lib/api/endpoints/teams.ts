@@ -8,6 +8,7 @@ import {
   memberListQuery,
   type MemberListParams,
   type MemberRole,
+  type MemberRow,
 } from '@/lib/api/endpoints/members';
 
 // A team the caller belongs to. It owns projects and holds its own member list.
@@ -30,6 +31,9 @@ export interface Team {
   // Whether the team plans in team cycles, which take issues of any of its projects,
   // instead of cycles of each project.
   teamCycles: boolean;
+  // Whether the team still sends notifications through settings of its own instead of its
+  // workspace's.
+  ownNotificationSettings: boolean;
   // The caller's rank in the team. The API also answers an agent's own key, which reads
   // 'agent' there; an agent never opens this app, so a person's rank is what arrives.
   role: TeamRole;
@@ -111,6 +115,16 @@ export interface TeamProjectOption {
   mcpEnabled: boolean;
 }
 
+export interface TeamMemberProject {
+  id: number;
+  key: string;
+  ref: string;
+  name: string;
+  archivedAt: string | null;
+  membership:
+    (Pick<MemberRow, 'role' | 'roleId' | 'roleName' | 'source'> & { isLastOwner: boolean }) | null;
+}
+
 export interface TeamDetail extends Team {
   // What the caller may do with the resources the team holds for all its projects.
   // Owners and managers get the full matrix; a member gets the permissions of their
@@ -132,7 +146,8 @@ export interface TeamLead {
 // stand, and where the reader stands in it. Its members are a page of their own.
 export interface TeamProjectDetail {
   lastActivityAt: string | null;
-  stats: AnalyticsStats;
+  // Null for a reader without work items.
+  stats: AnalyticsStats | null;
   // The reader's access to the project. A provisioned membership ends at the identity
   // provider, so it cannot be left here.
   viewer: {
@@ -186,6 +201,10 @@ export const getTeam = (teamId: number) => request<TeamDetail>(`/teams/${teamId}
 // handle.
 export const listTeamMembers = (teamId: number, params: MemberListParams) =>
   request<Page<TeamMember>>(`/teams/${teamId}/members${memberListQuery(params)}`);
+
+// Every project of the team with the member's role in it, for an owner or a manager.
+export const listTeamMemberProjects = (teamId: number, userId: string) =>
+  request<TeamMemberProject[]>(`/teams/${teamId}/members/${encodeURIComponent(userId)}/projects`);
 
 // One page of the projects the team owns. `search` matches the key or the name.
 export const listTeamProjects = (teamId: number, params: TeamProjectListParams) =>

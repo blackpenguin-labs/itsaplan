@@ -34,10 +34,6 @@
   "notes": "筆記",
   "documents": "文件",
   "aiTeam": "AI 團隊",
-  "firstAgent": {
-    "add": "新增第一個代理",
-    "text": "把工作項目委派給它、在留言中提及它，或與它聊天。"
-  },
   "aiAgents": "AI 代理",
   "members": "成員",
   "public": "公開連結",
@@ -52,6 +48,7 @@
   "api": "API",
   "mcpServer": "MCP 伺服器",
   "godMode": "管理模式",
+  "godModeProblems": "管理模式：設定問題",
   "godModeSection": "管理模式：{section}",
   "instanceSettings": "執行個體設定",
   "backToApp": "返回應用程式",
@@ -60,12 +57,22 @@
   "noProjects": "暫無專案",
   "newTeam": "新建團隊",
   "manageTeams": "管理團隊",
+  "teamHint": "團隊匯集成員和他們負責的專案。",
+  "projectHint": "專案匯集同一產品或目標的工作項目、週期、計畫、文件和筆記。",
+  "firstTeam": {
+    "title": "從第一個團隊開始",
+    "memberTitle": "你還沒有加入團隊"
+  },
+  "firstProject": {
+    "title": "新增第一個專案",
+    "memberTitle": "你還沒有加入此團隊的專案"
+  },
   "role": "角色：{role}",
   "search": "搜尋或執行命令…",
   "searchHint": "搜尋或執行命令（{key}）",
   "newIssueHint": "新建工作項目（{key}）",
-  "agentsPanel": "AI 聊天與代理執行",
-  "runningRuns": "{count, plural, other {# 次執行}}進行中",
+  "agentsPanel": "AI 聊天與代理工作階段",
+  "runningRuns": "{count, plural, other {# 個工作階段}}進行中",
   "sections": "功能區",
   "groups": {
     "project": "專案",
@@ -101,8 +108,8 @@
   },
   "boards": "看板",
   "acrossProjects": "跨專案",
-  "agentRuns": "代理執行",
-  "allRuns": "全部執行",
+  "agentRuns": "代理工作階段",
+  "allRuns": "全部工作階段",
   "agents": "代理",
   "findProject": "尋找專案",
   "resizeSidebar": "拖曳以調整寬度，雙擊恢復預設",

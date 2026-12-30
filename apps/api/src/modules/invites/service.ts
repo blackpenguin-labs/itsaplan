@@ -558,7 +558,15 @@ export async function acceptInvite(
   await assertTeamOpen(invite.teamId);
   await assertSeatFree(invite.teamId, userId);
 
+  // A project owner bypasses roles. Read before the transaction: inside it, a pool query can
+  // wait forever for a connection.
+  const roleId =
+    invite.projectRole === 'member' ? (invite.roleId ?? (await getDefaultRoleId())) : null;
+
   return db.transaction(async (tx) => {
+    // Ending a team membership drops the project memberships under this lock. Without it,
+    // the project row this accept writes can land after that drop and outlive the team row.
+    await tx.select({ id: team.id }).from(team).where(eq(team.id, invite.teamId)).for('update');
     // An invite is refused for an address already in the team, so a conflict here is
     // someone who joined between the invite and this accept. setWhere rewrites only a
     // standing the invite outranks: an invite never lowers a rank.
@@ -573,10 +581,6 @@ export async function acceptInvite(
       });
 
     if (invite.projectId != null) {
-      // A member joins on the invite's chosen role, falling back to the default role
-      // when none was set; a project owner bypasses roles.
-      const roleId =
-        invite.projectRole === 'member' ? (invite.roleId ?? (await getDefaultRoleId())) : null;
       await tx
         .insert(projectMember)
         .values({

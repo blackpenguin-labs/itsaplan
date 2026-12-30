@@ -25,6 +25,10 @@ or across projects from the home page: see [Chat across projects](#chat-across-p
 - An internal agent may do what its role allows, and only through the actions turned on for it.
   Some actions are always on.
 - An external agent may do what its role allows.
+- An agent detached from a project gets no runs there. Its schedules in the project are kept and
+  start no run until the agent is attached again. A run on demand of such a schedule returns 409.
+- An external agent's run queued before the detach fails at the agent's next claim, by its runner
+  or for its invocation URL. An internal agent's run fails when the api runs it, after its retries.
 
 ### Who sees and manages an agent
 
@@ -53,8 +57,8 @@ page works in several projects at once.
 
 ### Which agents and projects
 
-- The home page lists an agent when the person sees it in one of their projects: see
-  [Who sees and manages an agent](#who-sees-and-manages-an-agent).
+- The home page lists an agent when the person sees it in one of their projects in the open
+  workspace: see [Who sees and manages an agent](#who-sees-and-manages-an-agent).
 - An agent with chat turned off is not listed.
 - An external agent that works only for its owner is listed for its owner only.
 - The chat works in the agent's projects where the person has `ai_agents` `read`. Archived projects
@@ -181,21 +185,46 @@ default. A god user changes it in god mode General › Agents.
 
 ## Run time limit
 
-The run time limit is the longest time one queued run of an internal agent may take. The instance
-limit is `maxRunSeconds` in the same setting: 240 seconds by default, from 10 to 3,600 seconds. An
-agent's own run time limit applies when it is shorter.
+A queued internal run gets `maxRunSeconds` in the instance's agent settings, 240 seconds by
+default (10 to 3,600). A shorter limit on the agent takes precedence. By default the timer
+includes every model call.
+
+### Separate time for a shared model
+
+For an OpenAI-compatible endpoint that streams chat completions, such as a local llama.cpp
+server, enable both settings.
+
+1. In god mode under General › Agents, set **Model wait per run (seconds)** to a value from
+   1 to 3,600. The default of 0 disables separate timing (`maxModelWaitSeconds`).
+2. On the **OpenAI-compatible (custom)** credential, turn on **Allow extra time for the first
+   token** (`waitForFirstToken`). This checkbox appears only with a positive instance allowance.
+   Leave it off for endpoints that only send a complete reply.
+
+The run's Steps show the wait inside each model call. It runs from the request until the first
+text, reasoning or tool input. An empty opening chunk keeps the timer running. This interval
+includes network delay, queueing and prompt processing. It cannot measure queue position.
+The rest of the stream and tool execution use the normal run limit.
+
+All calls share one wait allowance. With 300 seconds configured, a first wait of 228 seconds
+leaves 72 seconds for later calls. A workspace wall time limit still covers the entire run.
+For these calls the api extends the socket idle timeout to cover the wait and requests token
+usage from the streaming endpoint. The provider may omit usage counts.
 
 ### When a run reaches the limit
 
 - The api saves the run as failed, with the error `Timed out after <N>s` and the text the agent
   wrote before the stop.
-- The api does not retry the run.
+- Exhausting the separate allowance fails the run with `Timed out waiting for model output`.
+- The api does not retry a timed out run. With separate timing active, a provider error after
+  a tool call also ends the attempt without replaying the prompt. Check the tool results
+  before starting another run by hand.
 - A tool call in progress is not interrupted. The run stops when the call returns.
 
 ### Lease
 
 - The api leases a claimed run for the instance limit plus 60 seconds. When the agent runs lease
   in god mode Background jobs is longer, that lease applies: 300 seconds by default.
+- The api extends the current claim by the wait allowance only for a run that uses it.
 - When a run outlasts its lease, for example in a long tool call, the api can claim it again
   while it runs.
 
@@ -370,6 +399,8 @@ the agent did. The steps are the traces of the run's attempts: see [Traces](#tra
   project does not see the old project's prompts. The agent's run history shows those runs to the
   members of the old project and to the team owner or manager.
 - A run from a private document is read only by the people who can open the document.
+- An extension hides the runs it queues on objects of its own from the people who cannot open them
+  (`setRunVisibility`).
 
 ## External run events
 
@@ -438,6 +469,8 @@ Runs of external agents count against neither limit.
 - The instance limit is `maxConcurrentRuns` in the same setting: 5 by default, 0 for no limit.
 - The workspace limit is set by the workspace owner, up to the instance limit. 0 sets none.
 - Among runs that wait for a slot, the older run goes first.
+- The runs of one agent on the same issue, document or initiative, or in one conversation of an
+  extension, go one at a time, the oldest first. This also holds for external agents.
 - A run that waits for its retry keeps its workspace slot, so older runs keep their turn. The
   in-flight count of a project, a team or a workspace includes it, and can thus be higher than the
   running runs of the run list.

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { CustomToolEntry } from '../../types';
-import { creds, igRequest, waitForContainer } from './client';
+import { creds, igId, igRequest, waitForContainer } from './client';
 
 const userTag = z.object({
   username: z.string().describe('Public Instagram account to tag on this photo.'),
@@ -14,6 +14,7 @@ const userTag = z.object({
 // fetch.
 export const instagramCreateMediaContainer: CustomToolEntry = {
   key: 'instagram_create_media_container',
+  effect: 'write',
   group: 'Publishing',
   scopes: ['instagram_basic', 'instagram_content_publish'],
   label: 'Instagram Create Media Container',
@@ -88,6 +89,7 @@ export const instagramCreateMediaContainer: CustomToolEntry = {
 // Creates a carousel parent container from previously created child containers.
 export const instagramCreateCarousel: CustomToolEntry = {
   key: 'instagram_create_carousel',
+  effect: 'write',
   group: 'Publishing',
   scopes: ['instagram_basic', 'instagram_content_publish'],
   label: 'Instagram Create Carousel Container',
@@ -128,7 +130,9 @@ export const instagramContainerStatus: CustomToolEntry = {
   description:
     "Read a media container's processing status. status_code is one of IN_PROGRESS, FINISHED, ERROR, EXPIRED, PUBLISHED. Only publish a FINISHED container.",
   inputSchema: z.object({
-    containerId: z.string().describe('The container id returned by a create-container tool.'),
+    containerId: igId('containerId').describe(
+      'The container id returned by a create-container tool.',
+    ),
   }),
   execute: async (credential, input) => {
     const { token } = creds(credential);
@@ -141,6 +145,7 @@ export const instagramContainerStatus: CustomToolEntry = {
 // Publishes a finished container.
 export const instagramPublishMedia: CustomToolEntry = {
   key: 'instagram_publish_media',
+  effect: 'send',
   group: 'Publishing',
   scopes: ['instagram_basic', 'instagram_content_publish'],
   label: 'Instagram Publish Media',
@@ -167,6 +172,7 @@ const publishItem = z.object({
 // are not supported.
 export const instagramPublishPost: CustomToolEntry = {
   key: 'instagram_publish_post',
+  effect: 'send',
   group: 'Publishing',
   scopes: ['instagram_basic', 'instagram_content_publish'],
   label: 'Instagram Publish Post',

@@ -7,9 +7,11 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useProjectFeatures } from '@/hooks/useProjectFeatures';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useShellRoute } from '@/hooks/useShellRoute';
+import { useStableCallback } from '@/hooks/useStableCallback';
 import { useBoardsQuery } from '@/services/boards.service';
 import { useWorkspacesQuery } from '@/services/workspaces.service';
 import { canManageSources } from '@/utils/projectSources';
+import { statusColumns } from '@/utils/project';
 import { countIssuesByColumn } from './utils/wipLimit';
 import {
   restoreHiddenSections,
@@ -20,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
+import WorkItemsNoAccess from '@/components/common/page/WorkItemsNoAccess';
 import ViewTabs from '@/components/layout/ViewTabs';
 import ViewIconPicker from '@/components/layout/ViewIconPicker';
 import FilterBar from '@/components/layout/FilterBar';
@@ -69,12 +72,22 @@ export default function WorkItemsPage() {
   // From the unfiltered project, so a column's WIP limit is measured against every
   // issue in it rather than the ones the active filters leave on screen.
   const columnCounts = useMemo(() => countIssuesByColumn(project?.issues ?? []), [project?.issues]);
+  const displayColumns = useMemo(
+    () => (project?.columns ? statusColumns(project).map(([c]) => c) : []),
+    [project],
+  );
+
+  const changeSettings = useStableCallback((next: ViewSettings) =>
+    editor.changeSettings(restoreHiddenSections(next, editor.settings, features)),
+  );
 
   if (!project || !filteredProject) {
     return noProjects && routedBoardId != null ? (
       <BoardEmpty boardId={routedBoardId} onEdit={editor.beginEditView} />
     ) : null;
   }
+
+  if (!can('work_items', 'read')) return <WorkItemsNoAccess />;
 
   // Saving persists the view: a project's view is a views edit, a private view is its
   // owner's to save, and anyone may save a new one, private unless they may create the
@@ -84,9 +97,6 @@ export default function WorkItemsPage() {
   const canSaveView = board
     ? canManageSources(board, workspaces)
     : !editor.activeView || editor.activeView.isPrivate || can('views', 'edit');
-
-  const changeSettings = (next: ViewSettings) =>
-    editor.changeSettings(restoreHiddenSections(next, editor.settings, features));
 
   const viewProps = {
     project: filteredProject,
@@ -105,6 +115,7 @@ export default function WorkItemsPage() {
     onViewChange: editor.changeView,
     settings,
     onSettingsChange: changeSettings,
+    columns: displayColumns,
     customFields,
     issueTypes: project.issueTypes,
   };

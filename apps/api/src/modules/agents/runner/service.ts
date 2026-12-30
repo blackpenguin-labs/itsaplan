@@ -6,8 +6,9 @@ import {
   getJobSettings,
   project,
   projectMember,
+  type DbExecutor,
 } from '@repo/db';
-import { and, eq, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { HttpError } from '#shared/lib';
 import { teamLockReason } from '#shared/workspace-locks';
 import { type ContextUsage } from '../chat-usage';
@@ -114,6 +115,9 @@ export interface RunnerRun {
   // The issue's human-readable key ("MKT-42"), so the runner can name the work in its
   // log. Null for a run with no issue, or a deleted one.
   issueIdentifier: string | null;
+  // The person the work is for: who asked for the run, or who started the chain of runs it
+  // belongs to. Null when nobody did, as in a scheduled run.
+  requester: { userId: string } | null;
   // The session to resume: the one the runner reported for an earlier run of the thread,
   // for a run that continues its thread. Null starts a new session.
   sessionId: string | null;
@@ -123,7 +127,7 @@ export interface RunnerRun {
 // the prompts and are not handed to the runner.
 type ClaimedRow = Omit<
   RunnerRun,
-  'systemPrompt' | 'traceEvents' | 'thinkingEvents' | 'usageEvents'
+  'systemPrompt' | 'traceEvents' | 'thinkingEvents' | 'usageEvents' | 'requester'
 > & {
   // The project the run works in, which is what its system prompt names.
   projectId: number;
@@ -157,6 +161,22 @@ function expireExhaustedRuns(agent: RunnerAgent, maxAttempts: number): Promise<v
     agent,
     'Runner did not report a result',
     and(sql`${agentRun.attempts} >= ${maxAttempts}`, sql`${agentRun.nextAttemptAt} <= now()`),
+  );
+}
+
+// Fails the runs queued in a project the agent has been detached from, as an internal
+// agent's are refused (prepareRun): its runner gets nothing more of that project.
+function failDetachedRuns(agent: RunnerAgent): Promise<void> {
+  return failPendingRuns(
+    agent,
+    'The agent no longer works in this project',
+    notInArray(
+      agentRun.projectId,
+      db
+        .select({ id: projectMember.projectId })
+        .from(projectMember)
+        .where(eq(projectMember.userId, agent.userId)),
+    ),
   );
 }
 
@@ -238,6 +258,7 @@ export async function takeNextRun(agent: RunnerAgent): Promise<RunnerRun | null>
   const agentId = agent.id;
   const { maxAttempts, leaseSeconds } = (await getJobSettings()).agentRuns;
   await expireExhaustedRuns(agent, maxAttempts);
+  await failDetachedRuns(agent);
   if (await failLockedRuns(agent)) return null;
   const rows = await db.execute(sql`
     UPDATE agent_run r
@@ -333,6 +354,7 @@ export async function takeNextRun(agent: RunnerAgent): Promise<RunnerRun | null>
     attempts: row.attempts,
     issueId: row.issueId,
     issueIdentifier: row.issueIdentifier,
+    requester: row.requesterUserId ? { userId: row.requesterUserId } : null,
     sessionId: row.sessionId,
   };
   if (!(await markRunExecuting(row.id, row.attempts))) return null;
@@ -391,8 +413,9 @@ export async function runCanceled(
   agentId: number,
   runId: number,
   attempt?: number,
+  executor: DbExecutor = db,
 ): Promise<boolean> {
-  const [row] = await db
+  const [row] = await executor
     .select({ id: agentRun.id })
     .from(agentRun)
     .where(

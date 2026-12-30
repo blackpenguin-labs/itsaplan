@@ -21,8 +21,13 @@ export async function enqueueDueSchedules(): Promise<void> {
              s.next_run_at AS "nextRunAt"
       FROM agent_schedule s
       JOIN project p ON p.id = s.project_id
+      JOIN ai_agent a ON a.id = s.agent_id
       WHERE s.type = 'cron' AND s.status = 'active' AND s.next_run_at <= now()
         AND p.archived_at IS NULL
+        AND EXISTS (
+          SELECT 1 FROM project_member pm
+          WHERE pm.user_id = a.user_id AND pm.project_id = s.project_id
+        )
       ORDER BY s.next_run_at, s.id
       FOR UPDATE OF s SKIP LOCKED
       LIMIT 50
@@ -51,7 +56,7 @@ export async function enqueueDueSchedules(): Promise<void> {
           scheduleId: row.id,
           trigger: 'schedule',
           // The thread of a schedule's runs, as runThreadId in the api names it.
-          threadId: `schedule:${row.id}`,
+          threadId: `schedule:${row.id}:${row.agentId}`,
           scheduledFor,
           prompt: row.prompt,
         })

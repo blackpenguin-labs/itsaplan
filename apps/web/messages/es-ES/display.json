@@ -90,10 +90,16 @@
     "swimlanes": "Carriles",
     "subGrouping": "Subagrupación",
     "ordering": "Orden",
+    "workItemOrder": "Orden de elementos de trabajo",
+    "stateOrder": "Orden de estados",
+    "stateOrderDefault": "Predeterminado",
+    "stateOrderCustom": "Personalizado",
     "ascending": "Ascendente",
     "descending": "Descendente",
     "emptyColumns": "Columnas vacías",
     "emptyGroups": "Grupos vacíos",
+    "separateGroups": "Grupos separados",
+    "imagePreviews": "Vista previa de imágenes",
     "links": "Enlaces",
     "separateCards": "Como tarjetas separadas",
     "separateRows": "Como filas separadas",
@@ -111,7 +117,8 @@
     "scale": "Escala",
     "dragToReorder": "Arrastra para reordenar",
     "customField": "Campo personalizado",
-    "viewIcon": "Icono de la vista"
+    "viewIcon": "Icono de la vista",
+    "resetOrder": "Restaurar"
   },
   "sections": {
     "board": "Tablero",
@@ -122,6 +129,5 @@
     "columns": "Columnas",
     "dates": "Fechas",
     "properties": "Propiedades"
-  },
-  "layoutCommand": "Disposición {layout}"
+  }
 }

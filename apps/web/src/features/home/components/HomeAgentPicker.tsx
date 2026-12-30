@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { HomeChatAgent } from '@/lib/api/endpoints/agents';
-import type { AgentCreateTeam } from '@/hooks/useAgentCreateTeams';
+import type { TeamChoice } from '@/components/common/TeamPickMenu';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -21,7 +21,7 @@ export default function HomeAgentPicker({
 }: {
   agents: HomeChatAgent[];
   selected: HomeChatAgent;
-  teams: AgentCreateTeam[];
+  teams: TeamChoice[];
   onSelect: (agentId: number) => void;
   onCreateAgent: ((teamId: number) => void) | null;
 }) {

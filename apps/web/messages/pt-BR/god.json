@@ -169,10 +169,8 @@
     "default": "Padrão",
     "defaultUndeletable": "A função padrão não pode ser excluída",
     "columns": {
-      "role": "Função",
-      "permissions": "Permissões"
+      "role": "Função"
     },
-    "edit": "Editar função",
     "delete": "Excluir função",
     "deleteTitle": "Excluir a função \"{name}\"",
     "deleteDescription": "Esta ação não pode ser desfeita."
@@ -219,21 +217,23 @@
     "embedSitesHint": "Só estes sites podem incorporar documentos, issues e visualizações compartilhados por link público. Se a lista estiver vazia, nenhum site pode. Digite cada site como https://example.com, separados por vírgulas.",
     "embedSitesInvalid": "Digite cada site como https://example.com, sem caminho.",
     "embedSaved": "Sites confiáveis salvos. Passam a valer em até um minuto.",
-    "traceRetention": "Manter rastros de execução",
-    "traceRetentionHint": "Um rastro registra as chamadas ao modelo e às ferramentas de uma execução de agente. Depois desse prazo ele é excluído e os painéis de consumo deixam de contar essa execução.",
+    "traceRetention": "Manter rastros de sessão",
+    "traceRetentionHint": "Um rastro registra as chamadas ao modelo e às ferramentas de uma sessão de agente. Depois desse prazo ele é excluído e os painéis de consumo deixam de contar essa sessão.",
     "traceDays": "{days, plural, one {# dia} other {# dias}}",
     "traceForever": "Sempre",
-    "maxRunTime": "Limite de tempo de execução",
-    "maxRunTimeHint": "Uma execução que demora mais é interrompida e salva como falha. O limite próprio de um agente só pode ser menor. Chats não têm limite.",
+    "maxRunTime": "Limite de tempo de sessão",
+    "maxRunTimeHint": "Uma sessão que demora mais é interrompida e salva como falha. O limite próprio de um agente só pode ser menor. Chats não têm limite.",
+    "modelWait": "Espera pelo modelo por sessão (segundos)",
+    "modelWaitHint": "Apenas para credenciais compatíveis com a OpenAI com a espera pelo primeiro token ativada. Todas as chamadas da sessão compartilham este tempo extra para a rede, a fila e o processamento da solicitação. Com 0, a espera conta para o limite de tempo da sessão.",
     "runMinutes": "{minutes, plural, one {# minuto} other {# minutos}}",
     "runSeconds": "{seconds} s",
-    "concurrentRuns": "Execuções simultâneas",
-    "concurrentRunsHint": "Quantas execuções de agentes rodam ao mesmo tempo nesta instância. As demais esperam na fila. Chats e agentes externos não contam. 0 significa sem limite.",
+    "concurrentRuns": "Sessões simultâneas",
+    "concurrentRunsHint": "Quantas sessões de agentes rodam ao mesmo tempo nesta instância. As demais esperam na fila. Chats e agentes externos não contam. 0 significa sem limite.",
     "concurrentRunsInvalid": "Informe um número inteiro entre 0 e {max}.",
     "answerLimit": "Limite de tamanho da resposta",
     "answerLimitHint": "Quantos caracteres da resposta de um agente são salvos. O resto é cortado. Os chats mostram a resposta inteira, mas os agentes externos recebem como histórico só a parte salva. 0 significa sem limite.",
     "answerLimitInvalid": "Informe um número inteiro entre 0 e {max, number}.",
-    "answerLimitNone": "Sem limite. Respostas longas são salvas inteiras e podem deixar as listas de execuções lentas para carregar."
+    "answerLimitNone": "Sem limite. Respostas longas são salvas inteiras e podem deixar as listas de sessões lentas para carregar."
   },
   "authentication": {
     "saved": "Configurações de autenticação salvas",
@@ -331,7 +331,7 @@
     "webhookLeaseNote": "Defina um tempo de reserva maior que o timeout. Tempos de reserva são em segundos, timeouts em milissegundos.",
     "webhookTimeoutNote": "Defina um timeout menor que o tempo de reserva. Tempos de reserva são em segundos, timeouts em milissegundos.",
     "agentLeaseNote": "Defina um tempo de reserva maior que o timeout de Agentes com URL do endpoint. Tempos de reserva são em segundos, timeouts em milissegundos.",
-    "invocationTimeoutNote": "Defina um timeout menor que os tempos de reserva de Execuções de agentes e Chat com agentes. Tempos de reserva são em segundos, timeouts em milissegundos.",
+    "invocationTimeoutNote": "Defina um timeout menor que os tempos de reserva de Sessões de agentes e Chat com agentes. Tempos de reserva são em segundos, timeouts em milissegundos.",
     "webhooks": {
       "title": "Webhooks",
       "description": "Como as entregas são enviadas e repetidas, quando um webhook com falhas é desativado e por quanto tempo o registro é mantido.",
@@ -369,14 +369,14 @@
       "pollIntervalMsHint": "Com que frequência as importações na fila são iniciadas."
     },
     "agentRuns": {
-      "title": "Execuções de agentes",
-      "description": "Como as execuções de agentes na fila e agendadas começam e são repetidas.",
+      "title": "Sessões de agentes",
+      "description": "Como as sessões de agentes na fila e agendadas começam e são repetidas.",
       "pollIntervalMs": "Intervalo de verificação (ms)",
-      "pollIntervalMsHint": "Com que frequência as execuções são tiradas da fila e os agendamentos que chegaram na hora entram na fila.",
+      "pollIntervalMsHint": "Com que frequência as sessões são tiradas da fila e os agendamentos que chegaram na hora entram na fila.",
       "maxAttempts": "Máximo de tentativas",
-      "maxAttemptsHint": "Quantas vezes uma execução é iniciada antes de ser salva como falha.",
+      "maxAttemptsHint": "Quantas vezes uma sessão é iniciada antes de ser salva como falha.",
       "leaseSeconds": "Tempo de reserva (s)",
-      "leaseSecondsHint": "Uma execução interrompida começa de novo depois desse tempo. Para agentes internos, esse tempo nunca é menor que o Limite de tempo de execução em Geral."
+      "leaseSecondsHint": "Uma sessão interrompida começa de novo depois desse tempo. Para agentes internos, esse tempo nunca é menor que o Limite de tempo de sessão em Geral."
     },
     "agentChat": {
       "title": "Chat com agentes",
@@ -404,11 +404,11 @@
     },
     "sweeps": {
       "title": "Arquivamento e limpeza",
-      "description": "Com que frequência as issues fechadas e paradas são arquivadas e os rastros de execução antigos e links públicos expirados são excluídos.",
+      "description": "Com que frequência as issues fechadas e paradas são arquivadas e os rastros de sessão antigos e links públicos expirados são excluídos.",
       "autoArchiveMinutes": "Intervalo de arquivamento (min)",
       "autoArchiveMinutesHint": "Com que frequência as issues fechadas e paradas são arquivadas nos projetos com Arquivo ativado.",
       "tracePruneMinutes": "Intervalo de limpeza de rastros (min)",
-      "tracePruneMinutesHint": "Com que frequência os rastros de execução mais antigos que Manter rastros de execução em Geral são excluídos.",
+      "tracePruneMinutesHint": "Com que frequência os rastros de sessão mais antigos que Manter rastros de sessão em Geral são excluídos.",
       "shareExpiryMinutes": "Intervalo de limpeza de links (min)",
       "shareExpiryMinutesHint": "Com que frequência os links públicos expirados são excluídos. Um link para de abrir quando expira, seja qual for esse valor."
     },
@@ -460,8 +460,8 @@
     "timeout": "Timeout (s)",
     "optional": "Opcional",
     "apiKey": "Chave de API",
-    "teamNotifications": "Notificações de times",
-    "teamNotificationsHint": "Permita que times entreguem suas notificações por este provedor em vez de configurar um próprio. Cada time ainda escolhe se o usa.",
+    "workspaceNotifications": "Notificações dos workspaces",
+    "workspaceNotificationsHint": "Permita que os workspaces enviem suas notificações por este provedor. Cada workspace ainda pode usar um próprio.",
     "test": "Enviar e-mail de teste",
     "testing": "Enviando…",
     "testHint": "Envie uma mensagem real com as configurações atuais sem salvá-las.",
@@ -556,6 +556,9 @@
       "mentioned": {
         "name": "Menção em issue"
       },
+      "commentMentioned": {
+        "name": "Menção em um comentário"
+      },
       "commented": {
         "name": "Novo comentário"
       },
@@ -566,10 +569,28 @@
         "name": "Reação a um comentário"
       },
       "documentMentioned": {
-        "name": "Menção em documento"
+        "name": "Menção em uma página"
       },
       "documentCommentMentioned": {
-        "name": "Menção em comentário de documento"
+        "name": "Menção em um comentário de uma página"
+      },
+      "approvalReceived": {
+        "name": "Um agente precisa de aprovação"
+      },
+      "approvalAssigned": {
+        "name": "Solicitação de um agente passada para você"
+      },
+      "approvalApproved": {
+        "name": "Solicitação de um agente aprovada"
+      },
+      "approvalRejected": {
+        "name": "Solicitação de um agente recusada"
+      },
+      "approvalCanceled": {
+        "name": "Solicitação de um agente não é mais necessária"
+      },
+      "approvalPassedOn": {
+        "name": "Solicitação de um agente passada para outra pessoa"
       },
       "test": {
         "name": "E-mail de teste",
@@ -588,10 +609,14 @@
     },
     "variableText": {
       "actor": "Quem fez a ação",
+      "agent": "Nome do agente",
+      "person": "Quem decide agora",
       "ref": "Número da issue",
-      "title": "Título da issue",
+      "title": "Título da issue ou da solicitação",
       "from": "Status anterior",
       "to": "Novo status",
+      "comment": "Texto do comentário",
+      "due": "Vencimento, por exemplo \"Vencimento: 30 de dez.\"",
       "document": "Título do documento",
       "inviter": "Quem enviou o convite",
       "project": "Nome do projeto",
@@ -623,5 +648,30 @@
     "scopes": "Escopos",
     "scopesHint": "Separados por espaços. openid é obrigatório; profile e email preenchem o nome e o endereço.",
     "oidcRedirectUriHint": "Registre isto como um URI de redirecionamento no cliente no seu provedor de identidade. O provedor recusa o login se não corresponder exatamente."
+  },
+  "problems": {
+    "intro": "Cada correção cita uma variável de ambiente. No Helm, defina o valor correspondente em secrets no seu arquivo de valores.",
+    "noneTitle": "Nenhum problema encontrado",
+    "noneDescription": "Nenhum dos segredos que esta página verifica tem um valor publicado nos exemplos.",
+    "howToFix": "Como corrigir",
+    "severity": {
+      "critical": "Crítico",
+      "warning": "Aviso"
+    },
+    "exampleAuthSecret": {
+      "title": "O segredo de autenticação é o do exemplo publicado",
+      "risk": "<code>BETTER_AUTH_SECRET</code> tem um valor dos arquivos de exemplo, que qualquer pessoa pode ler. Quem alcança a api pode assinar com ele uma sessão de qualquer conta, inclusive a do dono da instância.",
+      "fix": "Defina <code>BETTER_AUTH_SECRET</code> com um novo valor de <code>openssl rand -base64 32</code>, reinicie a api e depois execute <code>DELETE FROM jwks;</code> no banco de dados: o segredo também criptografa a chave que assina os tokens MCP. Todos saem da conta, os links de e-mail já enviados param de funcionar e os clientes MCP se conectam de novo. Um novo segredo não revoga chaves de API nem conexões MCP: se a instância estava acessível com o segredo de exemplo, procure nas tabelas <code>apikey</code> e <code>oauth_refresh_token</code> as que ninguém criou."
+    },
+    "exampleDatabasePassword": {
+      "title": "A senha do banco de dados é a do exemplo publicado",
+      "risk": "A senha em <code>DATABASE_URL</code> é um valor dos arquivos de exemplo. Os arquivos compose e o chart mantêm o Postgres fora da rede pública, mas quem o alcança dentro dessa rede pode ler e alterar todos os registros.",
+      "fix": "Gere uma senha com <code>openssl rand -hex 32</code> e defina-a primeiro no Postgres: <code>ALTER USER itsaplan PASSWORD 'new-password';</code>, com o seu <code>POSTGRES_USER</code> (no stack do compose, abra o psql com <code>docker compose exec postgres psql -U itsaplan</code>). Depois defina o mesmo valor em <code>POSTGRES_PASSWORD</code>, e em <code>DATABASE_URL</code> se você a define, e reinicie o stack. O Postgres mantém a senha com que foi criado, então mudar só a variável impede a api de se conectar."
+    },
+    "exampleStorageSecret": {
+      "title": "A chave secreta do armazenamento de objetos é a do exemplo publicado",
+      "risk": "<code>S3_SECRET_ACCESS_KEY</code> tem um valor dos arquivos de exemplo. Os arquivos compose e o chart mantêm o RustFS fora da rede pública, mas quem o alcança dentro dessa rede pode ler, substituir e excluir todos os anexos.",
+      "fix": "Defina <code>S3_SECRET_ACCESS_KEY</code> com um novo valor de <code>openssl rand -base64 32</code> e reinicie o stack. Com o RustFS incluído, a mesma variável é a senha de root dele, então as duas mudam ao mesmo tempo. Com um armazenamento externo, crie antes uma nova chave nele."
+    }
   }
 }

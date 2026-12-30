@@ -329,13 +329,14 @@ export const agentScheduleRoutes = new Elysia({
     {
       params: scheduleParams,
       permission: ['agent_schedules', 'edit'],
-      response: { 202: QueuedRunResponse, ...commonErrors },
+      response: { 202: QueuedRunResponse, ...commonErrors, ...errors(409) },
       detail: {
         summary: 'Run an agent schedule now',
         description:
           'Queue a run of the schedule now and return its run id. Read the result with ' +
           "list_agent_schedule_runs. Only a 'cron' schedule can run on demand. Other runs work " +
-          'on the issue that started them.',
+          'on the issue that started them. A schedule whose agent was detached from the project ' +
+          'returns 409.',
         ...mcpTool('run_agent_schedule'),
       },
     },
@@ -360,7 +361,7 @@ export const agentScheduleRoutes = new Elysia({
         description:
           'Cancel all runs of the schedule that have not ' +
           'started. Runs in progress and finished runs do not change.',
-        ...mcpTool('cancel_agent_schedule_runs'),
+        ...mcpTool('cancel_agent_schedule_runs', { additive: false }),
       },
     },
   )
@@ -384,7 +385,7 @@ export const agentScheduleRoutes = new Elysia({
       detail: {
         summary: 'End one pending run of an agent schedule',
         description: 'Cancel a run that has not started.',
-        ...mcpTool('cancel_agent_schedule_run'),
+        ...mcpTool('cancel_agent_schedule_run', { additive: false }),
       },
     },
   )

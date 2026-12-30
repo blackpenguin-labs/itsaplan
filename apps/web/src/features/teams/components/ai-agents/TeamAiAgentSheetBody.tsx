@@ -1,21 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Bot, MessageSquare, X } from 'lucide-react';
-import { AGENT_KIND_ICON } from '../../utils/agentKindIcon';
+import { MessageSquare } from 'lucide-react';
 import type { AiAgent } from '@/lib/api/endpoints/agents';
 import { useAiAgentsQuery } from '@/services/aiAgents.service';
-import { SheetClose, SheetDescription, SheetTitle } from '@/components/ui/sheet';
-import { Button } from '@/components/ui/button';
-import AgentTile from '@/components/common/agent-chat/AgentTile';
-import { useAgentSection } from '../../context/agentSection';
+import SheetBar from '@/components/common/overlay/SheetBar';
+import { useAgentCan, useAgentSection } from '../../context/agentSection';
 import { TeamAiAgentTestChat } from './TeamAiAgentTestChat';
 import { AgentSheetForm } from './AgentSheetForm';
 import { useTranslations } from 'next-intl';
 
 export function TeamAiAgentSheetBody({ initialAgent }: { initialAgent: AiAgent | null }) {
   const t = useTranslations('teams.agents');
-  const tCommon = useTranslations('common');
+  const can = useAgentCan();
   const { teamId } = useAgentSection();
   // The agent just created in this sheet, if any. Once set, the form switches from
   // create to edit for it without remounting.
@@ -23,7 +20,8 @@ export function TeamAiAgentSheetBody({ initialAgent }: { initialAgent: AiAgent |
   const agents = useAiAgentsQuery(teamId).data ?? [];
   const selected = initialAgent ?? createdAgent;
   const agent = agents.find((a) => a.id === selected?.id) ?? selected;
-  const KindIcon = agent ? AGENT_KIND_ICON[agent.kind] : Bot;
+  let title = t('newAgent');
+  if (agent) title = t(can('edit') && agent.canManage ? 'edit' : 'testChat');
   const emptyChat = (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
       <MessageSquare className="size-5 text-muted-foreground" />
@@ -36,40 +34,13 @@ export function TeamAiAgentSheetBody({ initialAgent }: { initialAgent: AiAgent |
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-3 border-b border-border/60 px-5 pt-4 pb-3.5">
-        <AgentTile
-          size="lg"
-          icon={KindIcon}
-          image={agent?.image}
-          className="size-9 text-muted-foreground ring-1 ring-border/60 [&>svg]:size-4.5"
-        />
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="min-w-0">
-            <SheetTitle className="truncate text-sm">
-              {agent ? agent.name : t('newAgent')}
-            </SheetTitle>
-            <SheetDescription className="truncate text-xs">
-              {agent ? `@${agent.username}` : t('sheetSubtitle')}
-            </SheetDescription>
-          </div>
-          {agent && (
-            <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-              {t(`kindLabel.${agent.kind}`)}
-            </span>
-          )}
-        </div>
-        <SheetClose asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
-            aria-label={tCommon('close')}
-          >
-            <X className="size-4" />
-          </Button>
-        </SheetClose>
-      </div>
+      <SheetBar title={title}>
+        {agent && (
+          <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+            {t(`kindLabel.${agent.kind}`)}
+          </span>
+        )}
+      </SheetBar>
 
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-e border-border/60">

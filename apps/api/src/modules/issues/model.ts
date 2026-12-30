@@ -9,7 +9,9 @@ import {
   RepositoryCommentResponse,
 } from '#modules/git/model';
 import { AgentTraceDetailResponse } from '#modules/agents/core/model';
-import { instantQuery, isoDate, idListQuery } from '#shared/schemas';
+import { PG_INT_MAX } from '#shared/lib';
+import { instantQuery, isoDate, idListQuery, PRIORITIES, PrioritySchema } from '#shared/schemas';
+import { orderedIdsField } from '#shared/reorder';
 
 // Ceiling of every markdown text written on an issue: the description, a comment
 // and a custom field value. Each of them is scanned for mentions.
@@ -116,7 +118,6 @@ export const IssueResponse = t.Object({
   title: t.String(),
   description: t.String(),
   priority: t.Nullable(t.String()),
-  // Time is in minutes; the UI enters and shows it as hours and minutes.
   estimatePoints: t.Nullable(t.Number()),
   estimateMinutes: t.Nullable(t.Number()),
   // The sum of the issue's logged time entries, 0 when nothing was logged.
@@ -251,11 +252,15 @@ export const NewParentIdSchema = t.Integer({
 // The estimate a create or an update sets. Time arrives as whole minutes: the
 // hours-and-minutes field is the UI's, and it sends what it parsed.
 export const EstimatePointsSchema = t.Nullable(
-  t.Number({ minimum: 0, description: 'Story points, or null to clear.' }),
+  t.Number({ minimum: 0, maximum: 100, description: 'Story points, or null to clear.' }),
 );
 
 export const EstimateMinutesSchema = t.Nullable(
-  t.Integer({ minimum: 0, description: 'Estimate in minutes, or null to clear.' }),
+  t.Integer({
+    minimum: 0,
+    maximum: 1000 * 60,
+    description: 'Estimate in minutes, at most 1,000 hours, or null to clear.',
+  }),
 );
 
 // IssueWatcherRow from watchers.ts: one member following the issue.
@@ -298,7 +303,7 @@ export const ChecklistItemContentSchema = t.String({
 // A reorder sends the ids in their new order. The route ignores an id outside the
 // parent in the path. An id the caller omits keeps its position after the listed ones.
 export const OrderedIdsSchema = t.Object({
-  orderedIds: t.Array(t.Integer(), { minItems: 1 }),
+  orderedIds: orderedIdsField,
 });
 
 export const checklistParams = t.Object({ checklistId: t.Numeric() });
@@ -323,11 +328,9 @@ export const WorklogResponse = t.Object({
 export const createWorklogBody = t.Object({
   // Whole minutes: the hours-and-minutes field is the UI's, and it sends what it
   // parsed.
-  minutes: t.Integer({ minimum: 1 }),
+  minutes: t.Integer({ minimum: 1, maximum: 24 * 60, description: 'At most 24 hours.' }),
   spentOn: isoDate('Day of the work. Not in the future.'),
-  note: t.Optional(
-    t.Nullable(t.String({ maxLength: 500, description: 'What the time was for. One line.' })),
-  ),
+  note: t.Optional(t.Nullable(t.String({ maxLength: 500, description: 'What the time was for.' }))),
 });
 
 export const updateWorklogBody = t.Partial(createWorklogBody);
@@ -358,6 +361,7 @@ export const BoardIssueResponse = t.Composite([
   t.Omit(IssueResponse, ['description']),
   t.Object({
     links: t.Array(BoardIssueLinkResponse),
+    imagePreviewUrl: t.Optional(t.String()),
     // How many subtasks the issue has, archived ones included — the board lists
     // only active issues, so it cannot count them from the payload itself.
     subtaskCount: t.Number(),
@@ -583,7 +587,7 @@ export const createIssueBody = t.Object({
       description: 'Plain text or markdown.',
     }),
   ),
-  priority: t.Optional(t.Nullable(t.String({ description: 'urgent, high, medium or low.' }))),
+  priority: t.Optional(t.Nullable(PrioritySchema)),
   estimatePoints: t.Optional(EstimatePointsSchema),
   estimateMinutes: t.Optional(EstimateMinutesSchema),
   startDate: t.Optional(t.Nullable(isoDate())),
@@ -698,7 +702,12 @@ export const listIssuesQuery = t.Object({
   parentId: t.Optional(t.Numeric({ description: 'Lists the subtasks of this issue.' })),
   assigneeUserId: t.Optional(t.String()),
   delegateUserId: t.Optional(t.String()),
-  priority: t.Optional(t.String()),
+  priority: t.Optional(
+    t.String({
+      pattern: `^(${PRIORITIES.join('|')})?$`,
+      description: 'urgent, high, medium or low. Empty for any.',
+    }),
+  ),
   ids: t.Optional(t.String({ description: 'Comma-separated issue ids. Lists only these.' })),
   labelIds: t.Optional(
     t.String({ description: 'Comma-separated label ids. The issue must have all of them.' }),
@@ -735,6 +744,18 @@ export const listIssuesQuery = t.Object({
   dir: t.Optional(
     t.Union([t.Literal('asc'), t.Literal('desc')], {
       description: 'Default asc. Issues without a value are last in both directions.',
+    }),
+  ),
+  startingAfter: t.Optional(
+    t.Numeric({
+      minimum: 0,
+      maximum: PG_INT_MAX,
+      multipleOf: 1,
+      description:
+        'Last issue id from the previous page. Omit for the first page (0 also works). ' +
+        'For a full scan, use sort=created from the first page. The default order (most recently ' +
+        'updated first) can skip issues edited between pages. Keep the same filters, sort and ' +
+        'direction. Stop when a page has fewer issues than the limit (1-500, default 50).',
     }),
   ),
   limit: t.Optional(t.Numeric({ description: '1-500. Default 50.' })),
@@ -846,7 +867,7 @@ export const updateIssueBody = t.Object({
         'For a description-only update, write only if the stored description matches this text. Otherwise return the current issue unchanged.',
     }),
   ),
-  priority: t.Optional(t.Nullable(t.String({ description: 'urgent, high, medium or low.' }))),
+  priority: t.Optional(t.Nullable(PrioritySchema)),
   estimatePoints: t.Optional(EstimatePointsSchema),
   estimateMinutes: t.Optional(EstimateMinutesSchema),
   startDate: t.Optional(t.Nullable(isoDate())),

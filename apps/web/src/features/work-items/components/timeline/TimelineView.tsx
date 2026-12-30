@@ -1,6 +1,5 @@
 import { DndContext } from '@dnd-kit/core';
 import {
-  buildMaps,
   groupDefaults,
   issueColor,
   type GroupAssign,
@@ -13,16 +12,19 @@ import { usePublishIssueOrder } from '@/hooks/usePublishIssueOrder';
 import { SCALE_DAY_W } from '@/utils/timelineTrack';
 import { TimelineBoard, type TimelineTrack } from '@/components/common/timeline/TimelineBoard';
 import { useIssueReorder } from '../../hooks/useIssueReorder';
+import { useMaps } from '../../hooks/useMaps';
 import { useQuickCreate } from '../../hooks/useQuickCreate';
 import { wipAllows, wipStateFor } from '../../utils/wipLimit';
 import {
   buildTimeline,
   labelWidthKey,
   timelineColumns,
+  timelinePinnedRow,
   timelineRowHeight,
   timelineRowKey,
   type TimelineRow,
 } from '../../utils/timeline';
+import { AddRowDropZone } from '../shared/AddRowDropZone';
 import { BulkSelection } from '../shared/BulkSelection';
 import { IssueDragOverlay } from '../shared/IssueDragOverlay';
 import { TimelineColumnHeader } from './TimelineColumnHeader';
@@ -37,6 +39,7 @@ import { TimelineSubtaskRows } from './TimelineSubtaskRows';
 interface TimelineViewProps extends WorkItemsViewProps {
   collapsedGroups: Set<string>;
   onToggleGroup: (groupKey: string) => void;
+  onToggleSubgroup: (key: string, count: number) => void;
   // The saved view the timeline is open on, which scopes the label width. Absent
   // where there are no view tabs (an initiative's issues, a public share).
   viewId?: number | null;
@@ -48,24 +51,27 @@ export default function TimelineView({
   customFields,
   settings,
   onOpenIssue,
+  onAddIssue,
   newIssueDefaults,
   columnCounts,
   collapsedGroups,
   onToggleGroup,
+  onToggleSubgroup,
   viewId,
   readOnly,
 }: TimelineViewProps) {
   const { can } = usePermissions(project);
   const groupLabels = useGroupLabels();
   const barsReadOnly = readOnly || !can('work_items', 'edit');
-  const maps = buildMaps(project);
+  const maps = useMaps(project);
   const reorder = useIssueReorder({
     project,
     sort: settings.sort,
     columnCounts,
+    statusOrder: settings.statusOrder,
     readOnly: barsReadOnly,
   });
-  const quickCreate = useQuickCreate(project);
+  const quickCreate = useQuickCreate(project, onAddIssue);
   const canCreate = !readOnly && can('work_items', 'create');
   const canAddTo = (assign: GroupAssign | null) =>
     canCreate && wipAllows(wipStateFor(assign, project.columns, columnCounts), 1);
@@ -77,12 +83,20 @@ export default function TimelineView({
     group: settings.group,
     subgroup: settings.subgroup,
     sort: settings.sort,
+    statusOrder: settings.statusOrder,
     groupLabels,
     showEmptyGroups: settings.showEmptyGroups,
+    separateGroups: settings.separateGroups,
     collapsedGroups,
     canAddTo,
   });
   usePublishIssueOrder(rows.flatMap((row) => (row.kind === 'issue' ? [row.issue.id] : [])));
+
+  // Sorted by a field, a group takes a drop anywhere on it: the sort places the issue.
+  const dropSection = (key: string) =>
+    settings.group !== 'none' && !reorder.manualOrder ? key : null;
+  const append = (row: TimelineRow) => (ids: number[]) =>
+    reorder.moveIssues(ids, row.assign, row.bucket, row.bucket.length);
 
   function renderRow(row: TimelineRow, track: TimelineTrack) {
     const shown = track.narrow ? [] : columns;
@@ -99,7 +113,8 @@ export default function TimelineView({
           }
           track={track}
           disabled={subgrouped && !row.collapsed}
-          onDrop={(ids) => reorder.moveIssues(ids, row.assign, row.bucket, row.bucket.length)}
+          section={dropSection(row.group.key)}
+          onDrop={append(row)}
           onToggle={() => onToggleGroup(row.group.key)}
           selectIds={readOnly ? null : row.bucket.map((i) => i.id)}
         />
@@ -111,6 +126,7 @@ export default function TimelineView({
         <TimelineSubgroupRow
           sub={row.sub}
           groupKey={row.groupKey}
+          gap={row.gap}
           count={row.count}
           collapsed={row.collapsed}
           aggregateRect={
@@ -119,32 +135,41 @@ export default function TimelineView({
               : null
           }
           track={track}
-          onDrop={(ids) => reorder.moveIssues(ids, row.assign, row.bucket, row.bucket.length)}
-          onToggle={() => onToggleGroup(row.groupKey)}
+          section={dropSection(row.groupKey)}
+          onDrop={append(row)}
+          onToggle={() => onToggleSubgroup(row.groupKey, row.count)}
         />
       );
     }
 
     if (row.kind === 'add') {
       return (
-        <TimelineQuickAdd
-          indented={subgrouped}
-          track={track}
-          defaults={groupDefaults(row.assign)}
-          onAdd={async (title) => {
-            await quickCreate({ ...newIssueDefaults, ...groupDefaults(row.assign), title });
-          }}
-        />
+        <AddRowDropZone dropKey={row.key} section={dropSection(row.key)} onDrop={append(row)}>
+          <TimelineQuickAdd
+            indented={subgrouped}
+            track={track}
+            defaults={groupDefaults(row.assign)}
+            onAdd={async (title) => {
+              await quickCreate({ ...newIssueDefaults, ...groupDefaults(row.assign), title });
+            }}
+          />
+        </AddRowDropZone>
       );
     }
 
     const { issue, span } = row;
+    const section = dropSection(row.key);
     const rowReadOnly = barsReadOnly || !canOnIssue(project, issue, 'edit');
     return (
       <TimelineIssueBlock
         issueId={issue.id}
-        disabled={!reorder.manualOrder || rowReadOnly}
-        onDrop={(ids) => reorder.moveIssues(ids, row.assign, row.bucket, row.index)}
+        section={section}
+        disabled={section == null && (!reorder.manualOrder || rowReadOnly)}
+        onDrop={
+          section == null
+            ? (ids) => reorder.moveIssues(ids, row.assign, row.bucket, row.index)
+            : append(row)
+        }
       >
         <TimelineIssueRow
           project={project}
@@ -195,6 +220,7 @@ export default function TimelineView({
           rows={rows}
           rowKey={timelineRowKey}
           rowHeight={timelineRowHeight}
+          pinnedRow={timelinePinnedRow}
           renderRow={renderRow}
           range={range}
           dayW={SCALE_DAY_W[settings.timelineScale]}

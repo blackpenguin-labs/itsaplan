@@ -16,15 +16,11 @@ import { HttpError, iso, likePattern, rethrowDuplicate } from '#shared/lib';
 import { getTeamLimits } from '#shared/limits';
 import { minCronIntervalSeconds, nextCronRun } from './cron';
 import { isScheduleSupported, type ScheduleOptions } from './extension';
-import { agentWorksInProject, canTriggerAgent, isTriggerableBy } from '../core/service';
-import {
-  contextTokensOf,
-  executionState,
-  rootRunOf,
-  runDocumentVisibleTo,
-} from '../core/run-queue';
+import { agentWorksInProject, canTriggerAgent, inProject, isTriggerableBy } from '../core/service';
+import { contextTokensOf, executionState, rootRunOf } from '../core/run-queue';
 import { runOrigin } from '../core/run-initiator';
 import { emitRunsCanceled } from '../core/run-finished';
+import { runVisibleTo } from '../core/run-visibility';
 import { deleteThreadsWhere } from '../core/runtime/memory';
 import { runThreadId } from '../core/runtime/thread-ids';
 
@@ -55,7 +51,7 @@ export interface AgentScheduleRow {
   // Runs that have not been picked up yet — the ones cancelPendingScheduleRuns ends.
   pendingRuns: number;
   // Whether the member reading the schedule may send its agent a task: an 'owner'-scoped
-  // runner serves its owner only.
+  // runner serves its owner only, and an agent detached from the project takes none.
   canTrigger: boolean;
   supported: boolean;
   createdAt: string;
@@ -94,6 +90,7 @@ const columns = {
   kind: aiAgent.kind,
   runnerScope: aiAgent.runnerScope,
   ownerUserId: aiAgent.ownerUserId,
+  agentInProject: inProject(agentSchedule.projectId),
 };
 
 function baseQuery() {
@@ -107,14 +104,14 @@ function baseQuery() {
 type SelectedSchedule = Awaited<ReturnType<typeof baseQuery>>[number];
 
 function mapSchedule(row: SelectedSchedule, actorUserId: string): AgentScheduleRow {
-  const { kind, runnerScope, ownerUserId, ...schedule } = row;
+  const { kind, runnerScope, ownerUserId, agentInProject, ...schedule } = row;
   return {
     ...schedule,
     timezone: 'UTC',
     status: schedule.status as AgentScheduleStatus,
     nextRunAt: schedule.nextRunAt ? iso(schedule.nextRunAt) : null,
     lastRunAt: schedule.lastRunAt ? iso(schedule.lastRunAt) : null,
-    canTrigger: isTriggerableBy({ kind, runnerScope, ownerUserId }, actorUserId),
+    canTrigger: agentInProject && isTriggerableBy({ kind, runnerScope, ownerUserId }, actorUserId),
     supported: isScheduleSupported(schedule),
     createdAt: iso(schedule.createdAt),
     updatedAt: iso(schedule.updatedAt),
@@ -372,8 +369,8 @@ export async function updateAgentSchedule(
   return getAgentSchedule(projectId, scheduleId, actorUserId);
 }
 
-// Deletes a schedule and the conversation thread its runs shared, which lives outside
-// the database cascades (see ../core/runtime/memory).
+// Deletes a schedule and the conversation threads its runs shared, one per agent that
+// ran it, which live outside the database cascades (see ../core/runtime/memory).
 export async function deleteAgentSchedule(
   projectId: number,
   scheduleId: number,
@@ -399,6 +396,9 @@ export async function enqueueManualScheduleRun(
     throw new HttpError(400, 'Only a cron schedule runs on demand');
   }
   await assertTriggerable(schedule.agentId, actorUserId);
+  if (!(await agentWorksInProject(schedule.agentId, projectId))) {
+    throw new HttpError(409, 'The agent no longer works in this project');
+  }
   const { startedByUserId, parentRunId } = await runOrigin(actorUserId);
   const [run] = await db
     .insert(agentRun)
@@ -407,7 +407,7 @@ export async function enqueueManualScheduleRun(
       projectId,
       scheduleId,
       trigger: 'manual',
-      threadId: runThreadId({ agentId: schedule.agentId, scheduleId }),
+      threadId: runThreadId({ agentId: schedule.agentId, projectId, scheduleId }),
       startedByUserId,
       parentRunId,
       rootRunId: rootRunOf(parentRunId),
@@ -444,7 +444,7 @@ export async function cancelPendingScheduleRuns(
         eq(agentRun.status, 'pending'),
         isNull(agentRun.startedAt),
         // One run is addressed only while the actor may see it, as the run list shows it.
-        runId != null ? and(eq(agentRun.id, runId), runDocumentVisibleTo(actorUserId)) : undefined,
+        runId != null ? and(eq(agentRun.id, runId), await runVisibleTo(actorUserId)) : undefined,
       ),
     )
     .returning({ id: agentRun.id });
@@ -486,7 +486,7 @@ export async function listScheduleRuns(
     .select({ ...getTableColumns(agentRun), executionState, kind: aiAgent.kind })
     .from(agentRun)
     .innerJoin(aiAgent, eq(aiAgent.id, agentRun.agentId))
-    .where(and(eq(agentRun.scheduleId, scheduleId), runDocumentVisibleTo(actorUserId)))
+    .where(and(eq(agentRun.scheduleId, scheduleId), await runVisibleTo(actorUserId)))
     .orderBy(desc(agentRun.id))
     .limit(50);
   return rows.map((row) => ({

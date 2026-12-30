@@ -171,6 +171,10 @@ export const homePath = (ws: string) => workspaceRootPath(ws) || '/';
 export const homeSectionPath = (ws: string, section: string) =>
   `${workspaceRootPath(ws)}/-/${section}`;
 
+// A request of an agent for approval, opened in the workspace's requests.
+export const approvalPath = (ws: string, id: number) =>
+  `${homeSectionPath(ws, 'requests')}?approval=${id}`;
+
 // The API reference is instance-wide, so it sits under the home page.
 export const apiDocsPath = (ws: string) => homeSectionPath(ws, 'api');
 // The inbox of the workspace's projects.
@@ -219,6 +223,7 @@ export type TeamSection =
   | 'queue'
   | 'agent-skills'
   | 'agent-tools'
+  | 'approvals'
   | 'analytics'
   | 'notifications';
 
@@ -251,11 +256,12 @@ export const homeDashboardsPath = (ws: string) => homeSectionPath(ws, 'dashboard
 export const homeDashboardPath = (ws: string, dashboardId: number) =>
   `${homeDashboardsPath(ws)}/${dashboardId}`;
 
-// The Docs of every project of the workspace, under its Home, those of one team, and a page
-// of one of them there.
+// The Docs of every project of the workspace, under its Home, the workspace's own, those of one
+// team, and a page of one of them there.
 export const homeDocumentsPath = (ws: string) => homeSectionPath(ws, 'docs');
 export const homeDocumentsPlacePath = (ws: string, slug: string) =>
   `${homeDocumentsPath(ws)}/-/${encodeURIComponent(slug)}`;
+export const homeWorkspaceDocumentsPath = (ws: string) => `${homeDocumentsPath(ws)}/workspace`;
 export const homeTeamDocumentsPath = (ws: string, teamRef: string) =>
   `${homeDocumentsPath(ws)}/team/${encodeURIComponent(teamRef)}`;
 export const homeProjectDocumentsPath = (ws: string, ref: string) =>
@@ -267,7 +273,7 @@ export const homeDocumentPath = (ws: string, ref: string, documentId: number) =>
 export const homeTeamDocumentPath = (ws: string, teamRef: string, documentId: number) =>
   `${homeTeamDocumentsPath(ws, teamRef)}/${documentId}`;
 export const homeWorkspaceDocumentPath = (ws: string, documentId: number) =>
-  `${homeDocumentsPath(ws)}/workspace/${documentId}`;
+  `${homeWorkspaceDocumentsPath(ws)}/${documentId}`;
 
 // The cycles of the workspace under Home, on one of the list's tabs, and one cycle there,
 // with its tabs as routes.

@@ -1,7 +1,7 @@
 import { db, agentRun, agentRunTrace, issue } from '@repo/db';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { HttpError } from '#shared/lib';
-import { runDocumentVisibleTo } from '../core/run-queue';
+import { runVisibleTo } from '../core/run-visibility';
 import { runCanceled } from './service';
 import { writeAttemptSpans, type StoredEvent } from './external-trace';
 import type { AgUiEventBody } from '../model';
@@ -66,7 +66,7 @@ async function storeRunEvents(
       .for('update');
     if (!run) {
       // Nothing of a stopped run's batch is kept.
-      if (await runCanceled(agentId, runId, input.attempt)) {
+      if (await runCanceled(agentId, runId, input.attempt, tx)) {
         return { nextOffset: input.offset, truncated: false, canceled: true };
       }
       throw new HttpError(404, 'Active run attempt not found');
@@ -123,8 +123,8 @@ async function storeRunEvents(
   });
 }
 
-// The run the viewer asks for, unless its issue moved to another project or its document is
-// private from them: its project, agent, issue and initiator.
+// The run the viewer asks for, unless its issue moved to another project or what it is about is
+// hidden from them: its project, agent, issue and initiator.
 export async function visibleRun(runId: number, viewerId: string) {
   const [row] = await db
     .select({
@@ -139,7 +139,7 @@ export async function visibleRun(runId: number, viewerId: string) {
       and(
         eq(agentRun.id, runId),
         or(isNull(agentRun.issueId), eq(issue.projectId, agentRun.projectId)),
-        runDocumentVisibleTo(viewerId),
+        await runVisibleTo(viewerId),
       ),
     );
   return row;

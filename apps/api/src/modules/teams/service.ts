@@ -22,13 +22,15 @@ import {
   team,
   teamInvite,
   teamMember,
+  teamNotificationSetting,
   teamRole,
   user,
   workspace,
   workspaceManager,
   type DbExecutor,
 } from '@repo/db';
-import { and, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { HttpError, iso } from '#shared/lib';
 import { projectRefSql, teamRef } from './ref';
 import { getLimits } from '#shared/limits';
@@ -109,6 +111,9 @@ export interface TeamRow {
   mcpEnabled: boolean;
   // Whether the team plans in team cycles instead of cycles of each project.
   teamCycles: boolean;
+  // Whether the team still sends notifications through settings of its own instead of its
+  // workspace's.
+  ownNotificationSettings: boolean;
   // The caller's standing in the team, not a property of the team itself. An agent
   // reading its own team is 'agent', which runs nothing.
   role: TeamStanding;
@@ -187,6 +192,21 @@ export interface TeamProjectOption {
   mcpEnabled: boolean;
 }
 
+export interface TeamMemberProject {
+  id: number;
+  key: string;
+  ref: string;
+  name: string;
+  archivedAt: string | null;
+  membership: {
+    role: MemberRole;
+    roleId: number | null;
+    roleName: string | null;
+    source: MemberSource;
+    isLastOwner: boolean;
+  } | null;
+}
+
 // One member of a project the team owns. The access their membership resolves to is
 // not carried here: it is the matrix of the role they hold, which the reader already
 // has from the team's roles.
@@ -215,9 +235,9 @@ export interface TeamProjectMemberRow {
 // loaded whole.
 export interface TeamProjectDetail {
   // The most recent entry in the project's issue feed, or null when nothing has
-  // happened in it yet.
+  // happened in it yet. Both are null for a reader without work items.
   lastActivityAt: string | null;
-  stats: StatsDto;
+  stats: StatsDto | null;
   // The reader's access to this project, which decides what they may do with its members.
   viewer: {
     role: MemberRole;
@@ -273,6 +293,7 @@ async function loadTeamRows(userId: string, teamId?: number): Promise<TeamRow[]>
       image: team.image,
       mcpEnabled: team.mcpEnabled,
       teamCycles: team.teamCycles,
+      ownNotificationSettings: isNotNull(teamNotificationSetting.teamId).mapWith(Boolean),
       role: teamMember.role,
       source: teamMember.source,
       joinedAt: teamMember.createdAt,
@@ -281,6 +302,7 @@ async function loadTeamRows(userId: string, teamId?: number): Promise<TeamRow[]>
     .from(team)
     .innerJoin(workspace, eq(workspace.id, team.workspaceId))
     .leftJoin(teamMember, and(eq(teamMember.teamId, team.id), eq(teamMember.userId, userId)))
+    .leftJoin(teamNotificationSetting, eq(teamNotificationSetting.teamId, team.id))
     .where(
       and(
         or(
@@ -386,6 +408,7 @@ async function loadTeamRows(userId: string, teamId?: number): Promise<TeamRow[]>
       ref: teamRef(row),
       mcpEnabled: row.mcpEnabled,
       teamCycles: row.teamCycles,
+      ownNotificationSettings: row.ownNotificationSettings,
       role: standing,
       via: access.via,
       source: (row.source as MemberSource | null) ?? 'invite',
@@ -626,9 +649,14 @@ export async function teamIdsWithPermission(
   userId: string,
   resource: PermissionResource,
   action: PermissionAction,
+  workspaceId?: number,
 ): Promise<number[]> {
   const [rows, locked] = await Promise.all([loadTeamRows(userId), lockedWorkspaceIds()]);
-  const open = rows.filter((row) => !locked.has(row.workspaceId));
+  const open = rows.filter(
+    (row) =>
+      !locked.has(row.workspaceId) &&
+      (workspaceId === undefined || row.workspaceId === workspaceId),
+  );
   const allowed = await Promise.all(
     open.map(async (row) =>
       hasPermission(await callerTeamPermissions(row, userId), resource, action),
@@ -840,6 +868,67 @@ export async function listTeamProjectOptions(
     .orderBy(project.key);
 }
 
+// Every project of the team with the member's place in it. The whole list, since the ones
+// they are not in are what they can be added to.
+export async function listTeamMemberProjects(
+  teamId: number,
+  userId: string,
+): Promise<TeamMemberProject[]> {
+  if (!(await getTeamMembership(teamId, userId))) throw new HttpError(404, 'Member not found');
+  const otherOwner = alias(projectMember, 'other_owner');
+  const rows = await db
+    .select({
+      id: project.id,
+      key: project.key,
+      ref: projectRefSql,
+      name: project.name,
+      archivedAt: project.archivedAt,
+      role: projectMember.role,
+      roleId: projectMember.roleId,
+      roleName: teamRole.name,
+      source: projectMember.source,
+      hasOtherOwner: exists(
+        db
+          .select({ one: sql`1` })
+          .from(otherOwner)
+          .where(
+            and(
+              eq(otherOwner.projectId, project.id),
+              eq(otherOwner.role, 'owner'),
+              ne(otherOwner.userId, userId),
+            ),
+          ),
+      ).mapWith(Boolean),
+    })
+    .from(project)
+    .innerJoin(team, eq(team.id, project.teamId))
+    .leftJoin(
+      projectMember,
+      and(eq(projectMember.projectId, project.id), eq(projectMember.userId, userId)),
+    )
+    .leftJoin(teamRole, eq(teamRole.id, projectMember.roleId))
+    .where(eq(project.teamId, teamId))
+    .orderBy(project.name, project.id);
+
+  return rows.map((row) => ({
+    id: row.id,
+    key: row.key,
+    ref: row.ref,
+    name: row.name,
+    archivedAt: row.archivedAt ? iso(row.archivedAt) : null,
+    membership:
+      row.role === null
+        ? null
+        : {
+            role: row.role as MemberRole,
+            roleId: row.roleId,
+            roleName: row.roleName,
+            source: row.source as MemberSource,
+            isLastOwner: row.role === 'owner' && !row.hasOtherOwner,
+          },
+  }));
+}
+
 // When the project's issue feed last moved. Read as the newest row rather than a
 // max(), which the driver returns as a formatted string instead of a Date.
 async function lastActivityAt(projectId: number): Promise<string | null> {
@@ -879,9 +968,10 @@ export async function getTeamProject(
   );
   if (!viewer) return null;
 
+  const readsWorkItems = hasPermission(viewer.permissions, 'work_items', 'read');
   const [activity, stats, source] = await Promise.all([
-    lastActivityAt(projectId),
-    getStats([projectId]),
+    readsWorkItems ? lastActivityAt(projectId) : null,
+    readsWorkItems ? getStats([projectId]) : null,
     getMembershipSource(projectId, userId),
   ]);
 
@@ -984,6 +1074,7 @@ export async function createTeam(
         ref: teamRef(row),
         mcpEnabled: row.mcpEnabled,
         teamCycles: row.teamCycles,
+        ownNotificationSettings: false,
         role: 'owner',
         via: 'member',
         source: 'invite',
@@ -1133,7 +1224,7 @@ async function actorStandingInTransaction(
   userId: string,
 ): Promise<TeamStanding | null> {
   const standing = await membershipInTransaction(tx, teamId, userId);
-  return teamAccess(standing, await workspaceGrant(teamId, userId))?.role ?? null;
+  return teamAccess(standing, await workspaceGrant(teamId, userId, tx))?.role ?? null;
 }
 
 // The last owner row is kept even against the workspace owner, who acts as an owner

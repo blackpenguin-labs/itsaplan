@@ -163,7 +163,7 @@ export const AiAgentResponse = t.Object({
   projects: t.Array(
     t.Object({ id: t.Number(), key: t.String(), ref: t.String(), name: t.String() }),
     {
-      description: 'The projects of the team the agent works in.',
+      description: 'The projects of the team the agent works in, only those you reach.',
     },
   ),
   userId: t.String(),
@@ -463,6 +463,18 @@ export const threadListQuery = t.Object({
   favorites: t.Optional(
     t.Boolean({ description: 'Return the starred conversations instead of the page.' }),
   ),
+});
+
+// The reads of the chat outside a project cover every workspace of the caller, or one.
+export const homeChatQuery = t.Object({
+  workspaceId: t.Optional(
+    t.Numeric({ minimum: 1, multipleOf: 1, description: 'Only the agents of this workspace.' }),
+  ),
+});
+
+export const homeThreadListQuery = t.Object({
+  ...threadListQuery.properties,
+  ...homeChatQuery.properties,
 });
 
 // The trace of one run of an internal agent (TraceSummary from runtime/traces).

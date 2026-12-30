@@ -1,4 +1,5 @@
 import type { ParsedSheet } from '#modules/chat-attachments/parse';
+import { PRIORITIES } from '#shared/schemas';
 
 // The column mapping an agent saves: which spreadsheet header feeds which issue
 // field. Rows are never stored with the mapping — the confirm step re-reads the
@@ -34,10 +35,17 @@ export interface ImportDraft {
   assigneeUserId?: string | null;
 }
 
+// Why a row is passed over, worded by the web in the reader's language. `value` is the text
+// of the cell it is about.
+export interface SkipReason {
+  code: 'emptyTitle' | 'duplicateTitle' | 'invalidDate';
+  value: string;
+}
+
 export interface AppliedRow {
   rowNumber: number;
   draft?: ImportDraft;
-  reason?: string;
+  reason?: SkipReason;
 }
 
 export function titleKey(title: string): string {
@@ -61,14 +69,14 @@ export function titleKeys(
 // A title the project already holds or an earlier row of the same file already
 // claimed. `taken` grows as rows claim theirs, so a repeat inside one file counts
 // the same as a title that was already there.
-export function duplicateTitle(title: string, taken: Set<string>): string | null {
+export function duplicateTitle(title: string, taken: Set<string>): SkipReason | null {
   const key = titleKey(title);
-  if (taken.has(key)) return 'An issue with this title exists';
+  if (taken.has(key)) return { code: 'duplicateTitle', value: title };
   taken.add(key);
   return null;
 }
 
-function skipReason(item: AppliedRow | undefined, taken: Set<string>): string | null {
+function skipReason(item: AppliedRow | undefined, taken: Set<string>): SkipReason | null {
   if (!item) return null;
   if (!item.draft) return item.reason ?? null;
   return duplicateTitle(item.draft.title, taken);
@@ -83,7 +91,7 @@ export function previewTable(
   existingTitles: Set<string>,
 ): {
   columns: { field: ImportField; header: string }[];
-  rows: { cells: string[]; skip: string | null }[];
+  rows: { cells: string[]; skip: SkipReason | null }[];
 } {
   const columns = IMPORT_FIELDS.flatMap((field) => {
     const header = mapping[field];
@@ -138,7 +146,7 @@ export function validateMapping(input: unknown): ImportMapping {
 
 // Applies the saved mapping to the whole file and returns one entry per row: the
 // create input, or the reason the row was skipped. An unmatched assignee is null;
-// a blank cell leaves the assignee unspecified.
+// a blank cell leaves the assignee unspecified. An unknown priority is left out.
 export function applyMapping(
   parsed: ParsedSheet,
   mapping: ImportMapping,
@@ -154,19 +162,22 @@ export function applyMapping(
   return parsed.rows.map((_, index) => {
     const rowNumber = parsed.rowNumbers?.[index] ?? index + 1;
     const title = titleCells[index]?.trim();
-    if (!title) return { rowNumber, reason: 'Empty title' };
+    if (!title) return { rowNumber, reason: { code: 'emptyTitle', value: '' } };
 
     const draft: ImportDraft = { title };
     const description = mapping.description
       ? cellFor(mapping.description, parsed)[index]?.trim()
       : '';
     if (description) draft.description = description;
-    const priority = mapping.priority ? cellFor(mapping.priority, parsed)[index]?.trim() : '';
-    if (priority) draft.priority = priority;
+    if (mapping.priority) {
+      const name = cellFor(mapping.priority, parsed)[index]?.trim().toLowerCase();
+      const priority = PRIORITIES.find((value) => value === name);
+      if (priority) draft.priority = priority;
+    }
     if (mapping.dueDate) {
       const raw = cellFor(mapping.dueDate, parsed)[index]?.trim() ?? '';
       const dueDate = raw ? parseDateCell(raw) : null;
-      if (raw && !dueDate) return { rowNumber, reason: `"${raw}" is not a readable date` };
+      if (raw && !dueDate) return { rowNumber, reason: { code: 'invalidDate', value: raw } };
       if (dueDate) draft.dueDate = dueDate;
     }
     if (mapping.labels) {
