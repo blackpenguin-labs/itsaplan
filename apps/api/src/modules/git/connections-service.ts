@@ -708,13 +708,13 @@ export async function connectRepositories(
       });
     };
     if (connection.provider === 'github' && !connection.githubApp) {
-      // Serialize webhook installation with migration so a rejected attachment creates no hook.
+      // Block migration and deletion while installing the webhook, while allowing PAT rotation.
       await db.transaction(async (tx) => {
         const [row] = await tx
           .select()
           .from(gitProviderConnection)
           .where(eq(gitProviderConnection.id, connectionId))
-          .for('share');
+          .for('key share');
         if (!row || row.teamId !== teamId || row.githubInstallationId)
           throw new HttpError(409, 'The GitHub PAT connection changed. Reload the repositories.');
         await attach(tx, secretOf(row));

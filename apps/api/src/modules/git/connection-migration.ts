@@ -12,7 +12,7 @@ import {
 } from '@repo/db';
 import { encryptSecret } from '@repo/crypto';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
-import { HttpError } from '#shared/lib';
+import { HttpError, pgErrorCode } from '#shared/lib';
 import { checkGitHubAppMigration } from './connections-provider';
 import type { migrateGitHubConnectionBody } from './model';
 import { GIT_SETTING_KEY, webhookPayloadUrl } from './service';
@@ -35,7 +35,10 @@ async function readMigrationInventory(
     .where(
       and(eq(gitProviderConnection.id, connectionId), eq(gitProviderConnection.teamId, teamId)),
     );
-  const [connection] = await (lock ? connectionQuery.for('update') : connectionQuery);
+  // An attachment can hold a key-share lock during GitHub I/O.
+  const [connection] = await (lock
+    ? connectionQuery.for('update', { noWait: true })
+    : connectionQuery);
   if (!connection) throw new HttpError(404, 'Provider connection not found');
   if (connection.provider !== 'github' || connection.githubAppId || connection.githubInstallationId)
     throw new HttpError(409, 'Select a GitHub PAT connection.');
@@ -215,6 +218,8 @@ export async function migrateGitHubConnection(
     };
   } catch (error) {
     if (error instanceof HttpError) throw error;
+    if (pgErrorCode(error) === '55P03')
+      throw new HttpError(409, 'The GitHub PAT connection is busy. Run the migration again.');
     // A failed Drizzle statement can include encrypted credentials in its parameters.
     throw new HttpError(500, 'The GitHub App migration was not stored.');
   }

@@ -40,6 +40,7 @@ function fakeGitHub() {
     events: string[];
   }[] = [];
   const pat = crypto.randomUUID();
+  const patAccounts = new Map<string, string>([[pat, 'example']]);
   const issuedTokens = new Set<string>();
   const state = {
     mints: 0,
@@ -55,6 +56,7 @@ function fakeGitHub() {
     extraPermissions: {},
     activeHook: true,
     wrongHookId: false,
+    beforeHookCreate: async () => {},
     beforeHookRead: async () => {},
     beforeRepositoryRead: async () => {},
   };
@@ -90,11 +92,12 @@ function fakeGitHub() {
       );
     }
     const authorization = request.headers.get('authorization');
-    const personal = authorization === `Bearer ${pat}`;
+    const token = authorization?.slice('Bearer '.length) ?? '';
+    const login = patAccounts.get(token);
+    const personal = login !== undefined;
     if (!state.token) issuedTokens.clear();
-    if (!personal && !issuedTokens.has(authorization?.slice('Bearer '.length) ?? ''))
-      return new Response(null, { status: 401 });
-    if (personal && path === '/user') return Response.json({ id: 1, login: 'example' });
+    if (!personal && !issuedTokens.has(token)) return new Response(null, { status: 401 });
+    if (personal && path === '/user') return Response.json({ id: 1, login });
     if (path === '/installation/repositories' && !searchParams.has('affiliation'))
       return Response.json({ total_count: state.selected.length, repositories: state.selected });
     for (const repo of [repository, archived]) {
@@ -107,6 +110,7 @@ function fakeGitHub() {
       if (path === `${base}/hooks`) {
         if (request.method === 'GET') return Response.json([]);
         if (request.method === 'POST') {
+          await state.beforeHookCreate();
           hooks.push({ ...(await request.json()), repositoryId: repo.id });
           return Response.json({ id: hooks.length }, { status: 201 });
         }
@@ -157,6 +161,7 @@ function fakeGitHub() {
     hooks,
     state,
     pat,
+    patAccounts,
     changes,
     installationId,
     issuedTokens,
@@ -647,6 +652,50 @@ describe('Team GitHub App connections', () => {
       await apply;
     }
     expect((await apply).status).toBe(409);
+  });
+
+  it('allows same-team GitHub configuration during a delayed PAT webhook creation', async () => {
+    const s = await setupMigration();
+    const creating = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    fake.state.beforeHookCreate = async () => {
+      creating.resolve();
+      await resume.promise;
+    };
+    const rotatedPat = crypto.randomUUID();
+    const unrelatedPat = crypto.randomUUID();
+    fake.patAccounts.set(rotatedPat, 'example');
+    fake.patAccounts.set(unrelatedPat, 'another-account');
+    const attach = s.git.connections({ connectionId: s.connectionId }).repositories.post({
+      externalIds: [String(fake.archived.id)],
+    });
+    const pending: Promise<unknown>[] = [attach];
+    try {
+      await creating.promise;
+      const save = (token: string) =>
+        s.connections.post({ provider: 'github', baseUrl: fake.origin, token });
+      const saves = Promise.all([save(rotatedPat), save(unrelatedPat)]);
+      pending.push(saves);
+      const results = await Promise.race([saves, Bun.sleep(2000).then(() => null)]);
+      expect(results?.map(({ status }) => status)).toEqual([201, 201]);
+      expect(results?.[0].data?.id).toBe(s.connectionId);
+      expect(results?.[1].data?.accountLogin).toBe('another-account');
+
+      const apply = s.migration.post({ ...s.request, apply: true });
+      pending.push(apply);
+      const result = await Promise.race([apply, Bun.sleep(2000).then(() => null)]);
+      expect(result?.status).toBe(409);
+      expect(result?.error?.value).toMatchObject({
+        error: 'The GitHub PAT connection is busy. Run the migration again.',
+      });
+    } finally {
+      resume.resolve();
+      await Promise.all(pending);
+    }
+    expect((await attach).status).toBe(200);
+    expect(await db.select().from(gitManagedRepository)).toHaveLength(3);
+    expect(fake.hooks).toHaveLength(3);
+    expect((await s.migration.post({ ...s.request, apply: true })).status).toBe(409);
   });
 
   it('rejects a PAT attachment whose connection migrates during the provider request', async () => {
