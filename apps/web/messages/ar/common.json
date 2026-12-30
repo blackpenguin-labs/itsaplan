@@ -6,6 +6,7 @@
   "member": "عضو",
   "owner": "مالك",
   "delete": "حذف",
+  "open": "فتح",
   "more": "المزيد",
   "back": "رجوع",
   "save": "حفظ",
@@ -36,6 +37,7 @@
   "showMore": "عرض المزيد",
   "archived": "مؤرشف",
   "clear": "مسح",
+  "clearAll": "مسح الكل",
   "noLabels": "لا توجد وسوم.",
   "enabled": "مُفعّل",
   "fullscreen": "ملء الشاشة",
@@ -73,7 +75,7 @@
         "stop": "إيقاف رد الوكيل"
       },
       "runs": {
-        "toggle": "إظهار تشغيلات الوكلاء أو إخفاؤها"
+        "toggle": "إظهار جلسات الوكلاء أو إخفاؤها"
       },
       "issue": {
         "new": "مهمة جديدة",
@@ -84,9 +86,9 @@
         "new": "مبادرة جديدة"
       },
       "view": {
-        "kanban": "تخطيط اللوحة",
+        "kanban": "تخطيط كانبان",
         "table": "تخطيط الجدول",
-        "timeline": "تخطيط الجدول الزمني",
+        "timeline": "تخطيط الخط الزمني",
         "calendar": "تخطيط التقويم"
       },
       "board": {
@@ -147,6 +149,11 @@
     "importFailed": "فشل الاستيراد.",
     "importConfirmed": "{count, plural, one {تم إنشاء مهمة واحدة} other {تم إنشاء # مهام}}",
     "importSkippedRow": "تم تخطي الصف {row}: {reason}",
+    "importSkipReasons": {
+      "emptyTitle": "العنوان فارغ",
+      "duplicateTitle": "توجد مهمة بهذا العنوان بالفعل",
+      "invalidDate": "«{value}» ليس تاريخًا صالحًا"
+    },
     "contextSize": "سياق المحادثة: {count, plural, zero {# رمز} one {رمز واحد} two {رمزان} few {# رموز} many {# رمزًا} other {# رمز}}",
     "contextUnavailable": "حجم السياق غير متاح لهذا الوكيل"
   },
@@ -160,16 +167,21 @@
     "fullDetails": "تفاصيل المهمة كاملة",
     "fullDetailsHint": "المسؤولين والوسوم والحقول المخصصة والنشاط.",
     "includeSubpages": "تضمين الصفحات الفرعية",
-    "includeIssues": "إظهار المهام المرتبطة",
     "throughDocuments": "عامة عن طريق مستندات مشتركة",
     "throughDocumentsHint": "الصفحات المشتركة دي بتذكر المهمة دي وبتعرض المهام المرتبطة، فممكن تتقري من روابطها.",
-    "overviewTitle": "عام",
-    "overviewDescription": "كل حاجة في المشروع ده أي حد معاه الرابط يقدر يقراها، وإمتى كل رابط بيبطل.",
-    "overviewEmpty": "مفيش حاجة في المشروع ده متشاركة للعامة.",
+    "overviewDescription": "ما يمكن لأي شخص لديه رابط قراءته في هذا المشروع.",
+    "overviewEmptyTitle": "لا توجد روابط عامة بعد",
+    "overviewEmptyDescription": "اعرض مهمة أو مستندًا أو عرضًا على شخص ليس لديه حساب، مثل عميل. يُنشأ الرابط من داخل المهمة أو المستند أو العرض نفسه.",
+    "overviewOffTitle": "الروابط العامة متوقفة",
+    "overviewOffDescription": "يمكن لمالك مساحة العمل تشغيلها من إعدادات مساحة العمل.",
     "overviewClosed": "الروابط العامة مقفولة للمشروع ده. الروابط دي مش هتفتح لحد ما تتفتح تاني. لسه تقدر تلغيها.",
-    "overviewDocuments": "المستندات",
-    "overviewIssues": "المهام",
-    "overviewViews": "العروض",
+    "overviewType": "النوع",
+    "overviewDocument": "المستند",
+    "overviewIssue": "المهمة",
+    "overviewView": "العرض",
+    "overviewAlsoShows": "يعرض أيضًا",
+    "overviewSubpages": "الصفحات الفرعية",
+    "overviewLinkedIssues": "المهام المرتبطة",
     "revokeAll": "إلغاء كل الروابط",
     "revokeAllTitle": "إلغاء كل الروابط العامة؟",
     "revokeAllHint": "كل رابط عام في المشروع ده تقدر تغيّره هيبطل فورًا. المشاركة تاني بتعمل روابط جديدة.",
@@ -409,5 +421,10 @@
     "wholeTeam": "كل المشاريع، والجديدة أيضًا",
     "onlyMe": "أنا فقط",
     "workspace": "مساحة العمل"
+  },
+  "loadFailed": {
+    "title": "تعذّر تحميل البيانات",
+    "hint": "تحقّق من اتصالك ثم حاول مرة أخرى.",
+    "retry": "إعادة المحاولة"
   }
 }

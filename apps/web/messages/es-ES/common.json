@@ -6,6 +6,7 @@
   "member": "Miembro",
   "owner": "Propietario",
   "delete": "Eliminar",
+  "open": "Abrir",
   "more": "Más",
   "back": "Atrás",
   "save": "Guardar",
@@ -36,6 +37,7 @@
   "showMore": "Mostrar más",
   "archived": "Archivada",
   "clear": "Limpiar",
+  "clearAll": "Limpiar todo",
   "noLabels": "Sin etiquetas.",
   "enabled": "Activado",
   "fullscreen": "Pantalla completa",
@@ -73,7 +75,7 @@
         "stop": "Parar la respuesta del agente"
       },
       "runs": {
-        "toggle": "Mostrar u ocultar las ejecuciones de agentes"
+        "toggle": "Mostrar u ocultar las sesiones de agentes"
       },
       "issue": {
         "new": "Nuevo ticket",
@@ -147,6 +149,11 @@
     "importFailed": "La importación ha fallado.",
     "importConfirmed": "Se {count, plural, one {ha creado # ticket} other {han creado # tickets}}",
     "importSkippedRow": "Fila saltada {row}: {reason}",
+    "importSkipReasons": {
+      "emptyTitle": "El título está vacío",
+      "duplicateTitle": "Ya existe un ticket con este título",
+      "invalidDate": "«{value}» no es una fecha válida"
+    },
     "contextSize": "Contexto de la conversación: {count, plural, one {# token} other {# tokens}}",
     "contextUnavailable": "El tamaño del contexto no está disponible para este agente"
   },
@@ -160,16 +167,21 @@
     "fullDetails": "Detalles completos del ticket",
     "fullDetailsHint": "Asignatarios, etiquetas, campos personalizados y actividad.",
     "includeSubpages": "Incluir subpáginas",
-    "includeIssues": "Mostrar incidencias vinculadas",
     "throughDocuments": "Pública a través de documentos compartidos",
     "throughDocumentsHint": "Estas páginas compartidas nombran esta incidencia y muestran incidencias vinculadas, así que se puede leer desde sus enlaces.",
-    "overviewTitle": "Público",
-    "overviewDescription": "Todo lo de este proyecto que cualquiera con el enlace puede leer, y cuándo deja de funcionar cada enlace.",
-    "overviewEmpty": "No hay nada de este proyecto compartido públicamente.",
+    "overviewDescription": "Lo que cualquiera con un enlace puede leer en este proyecto.",
+    "overviewEmptyTitle": "Todavía no hay enlaces públicos",
+    "overviewEmptyDescription": "Muestra un ticket, un documento o una vista a alguien sin cuenta, como un cliente. El enlace se crea en el propio ticket, documento o vista.",
+    "overviewOffTitle": "Los enlaces públicos están desactivados",
+    "overviewOffDescription": "El propietario puede activarlos en los ajustes del espacio de trabajo.",
     "overviewClosed": "Los enlaces públicos están desactivados en este proyecto. Estos enlaces no se abren hasta que se activen de nuevo. Aún puedes revocarlos.",
-    "overviewDocuments": "Documentos",
-    "overviewIssues": "Incidencias",
-    "overviewViews": "Vistas",
+    "overviewType": "Tipo",
+    "overviewDocument": "Documento",
+    "overviewIssue": "Ticket",
+    "overviewView": "Vista",
+    "overviewAlsoShows": "También muestra",
+    "overviewSubpages": "Subpáginas",
+    "overviewLinkedIssues": "Tickets vinculados",
     "revokeAll": "Revocar todos los enlaces",
     "revokeAllTitle": "¿Revocar todos los enlaces públicos?",
     "revokeAllHint": "Todos los enlaces públicos de este proyecto que puedes cambiar dejan de funcionar a la vez. Compartir de nuevo crea enlaces nuevos.",
@@ -409,5 +421,10 @@
     "wholeTeam": "todos los proyectos, también los nuevos",
     "onlyMe": "Solo yo",
     "workspace": "Espacio de trabajo"
+  },
+  "loadFailed": {
+    "title": "No se pudieron cargar los datos",
+    "hint": "Comprueba tu conexión e inténtalo otra vez.",
+    "retry": "Reintentar"
   }
 }

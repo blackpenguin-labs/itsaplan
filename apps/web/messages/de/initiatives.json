@@ -16,7 +16,9 @@
   "activity": "Aktivität",
   "noActivity": "Noch keine Aktivität.",
   "emptyTitle": "Noch keine Initiativen",
-  "emptyDescription": "Eine Initiative gruppiert verwandte Vorgänge unter einem Ziel.",
+  "emptyDescription": "Eine Initiative ist ein größeres Ziel für mehrere Monate, etwa der Start einer mobilen App. Fügen Sie Vorgänge hinzu und verfolgen Sie den Fortschritt.",
+  "emptyOpenTitle": "Keine offenen Initiativen",
+  "emptyOpenDescription": "Um abgeschlossene oder abgebrochene zu sehen, wählen Sie ihren Status im Filter.",
   "emptyFilteredTitle": "Keine passenden Initiativen",
   "emptyFilteredDescription": "Ändern oder leeren Sie die Filter, um mehr zu sehen.",
   "showMore": "Mehr anzeigen",
@@ -158,7 +160,7 @@
     "downloadFile": "{name} herunterladen",
     "deleteFile": "{name} löschen",
     "deleteTitle": "Anhang löschen",
-    "deleteConfirmation": "{name} löschen? Er wird auch aus der Beschreibung entfernt, wo er eingebettet ist. Dies kann nicht rückgängig gemacht werden."
+    "deleteConfirmation": "<b>{name}</b> löschen? Er wird auch aus der Beschreibung entfernt, wo er eingebettet ist. Dies kann nicht rückgängig gemacht werden."
   },
   "documents": {
     "title": "Dokumente",

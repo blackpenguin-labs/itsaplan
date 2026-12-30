@@ -77,7 +77,7 @@ const fixtures = [
 it('takes six wrapper catalogs through the authenticated poll, web picker and answer stream', async () => {
   await resetDb();
   await setTestJobSettings({ agentChat: { claimWaitMs: 50, claimPollMs: 10 } });
-  const { cookie } = await signUpTestUser();
+  const { cookie, workspaceId } = await signUpTestUser();
   const api = authedApi(cookie);
   await createProject(api, { key: 'DEMO', name: 'Demo' });
   const dir = await mkdtemp(join(tmpdir(), 'chat-selection-'));
@@ -111,7 +111,7 @@ it('takes six wrapper catalogs through the authenticated poll, web picker and an
       };
       const client = new Client(config);
       expect(await client.claimChat()).toBeNull();
-      const agent = (await listHomeChatAgents()).find((a) => a.username === name)!;
+      const agent = (await listHomeChatAgents(workspaceId!)).find((a) => a.username === name)!;
       expect(renderChatSelection(agent)).toContain('Demo ' + name);
       const option = agent.chatSelection!.models[0];
       const choices = [

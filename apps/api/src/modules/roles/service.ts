@@ -10,8 +10,11 @@ import {
 } from '@repo/db';
 import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { HttpError, iso } from '#shared/lib';
+import { memberRoles } from '#shared/member-roles';
 import {
   PERMISSION_ACTIONS,
+  PERMISSION_RESOURCES,
+  needsWorkItems,
   normalizePermissions,
   permissionGaps,
   type Permissions,
@@ -160,7 +163,9 @@ function writablePermissions(input: unknown): Permissions {
     throw new HttpError(
       400,
       'Granting an action requires every supported one before it in the order ' +
-        `${PERMISSION_ACTIONS.join(', ')}. Fix: ${gaps.join(', ')}`,
+        `${PERMISSION_ACTIONS.join(', ')}, and ` +
+        `${PERMISSION_RESOURCES.filter(needsWorkItems).join(', ')} require reading work_items. ` +
+        `Fix: ${gaps.join(', ')}`,
     );
   }
   return permissions;
@@ -211,7 +216,7 @@ export interface RoleUsage {
 }
 
 export async function getRoleUsage(roleId: number, executor: DbExecutor = db): Promise<RoleUsage> {
-  const [members, agents, invites, groups] = await Promise.all([
+  const [members, agents, invites, groups, beside] = await Promise.all([
     executor
       .select({ n: count() })
       .from(projectMember)
@@ -232,10 +237,11 @@ export async function getRoleUsage(roleId: number, executor: DbExecutor = db): P
       .select({ n: count() })
       .from(scimGroupMapping)
       .where(eq(scimGroupMapping.roleId, roleId)),
+    memberRoles().holders(roleId),
   ]);
   return {
-    members: members[0].n,
-    agents: agents[0].n,
+    members: members[0].n + beside.members,
+    agents: agents[0].n + beside.agents,
     invites: invites[0].n,
     groups: groups[0].n,
   };
@@ -277,6 +283,7 @@ export async function deleteRole(
       }
       const target = await getAssignableRole(teamId, targetRoleId, tx);
       if (!target) throw new HttpError(404, 'Target role not found');
+      await memberRoles().move(tx, roleId, target.id);
       await tx
         .update(projectMember)
         .set({ roleId: target.id })

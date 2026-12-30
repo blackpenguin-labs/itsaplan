@@ -5,14 +5,7 @@ import type { GitConnectionProvider } from '@/lib/api/endpoints/git';
 import GitHostPicker from '@/components/common/git/GitHostPicker';
 import TeamGitCredentials from './TeamGitCredentials';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import Modal from '@/components/common/overlay/Modal';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useConnectGitProvider } from '@/services/gitConnections.service';
@@ -76,51 +69,52 @@ export default function TeamGitProviderConnectDialog({
     }
   }
 
+  if (!open) return null;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-        <form onSubmit={(event) => void submit(event)} className="space-y-5">
-          <DialogHeader>
-            <DialogTitle>{t('nativeConnectHostTitle')}</DialogTitle>
-            <DialogDescription>{t('nativeConnectHostHint')}</DialogDescription>
-          </DialogHeader>
-          <GitHostPicker
-            id="git-provider-host"
-            hosts={GIT_CONNECTION_PROVIDERS}
-            value={provider}
-            onChange={pick}
-          />
-          {/* The API accepts Bitbucket Cloud only, so its address is fixed. */}
-          {provider !== 'bitbucket' && (
-            <div className="space-y-2">
-              <Label htmlFor="git-provider-url">{t('accountAddress')}</Label>
-              <Input
-                id="git-provider-url"
-                type="url"
-                dir="ltr"
-                value={baseUrl}
-                placeholder={GIT_PROVIDER_CONFIG[provider].placeholder}
-                onChange={(event) => setBaseUrl(event.target.value)}
-                required
-              />
-            </div>
-          )}
-          <TeamGitCredentials
-            key={provider}
-            provider={provider}
-            baseUrl={baseUrl}
-            onReadyChange={setReady}
-          />
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-              {t('nativeCancel')}
-            </Button>
-            <Button type="submit" disabled={connect.isPending || !ready}>
-              {connect.isPending ? t('nativeConnecting') : t('nativeConnect')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <Modal
+      title={t('nativeConnectHostTitle')}
+      description={t('nativeConnectHostHint')}
+      onClose={() => onOpenChange(false)}
+      wide
+    >
+      <form onSubmit={(event) => void submit(event)} className="space-y-5">
+        <GitHostPicker
+          id="git-provider-host"
+          hosts={GIT_CONNECTION_PROVIDERS}
+          value={provider}
+          onChange={pick}
+        />
+        {/* The API accepts Bitbucket Cloud only, so its address is fixed. */}
+        {provider !== 'bitbucket' && (
+          <div className="space-y-2">
+            <Label htmlFor="git-provider-url">{t('accountAddress')}</Label>
+            <Input
+              id="git-provider-url"
+              type="url"
+              dir="ltr"
+              value={baseUrl}
+              placeholder={GIT_PROVIDER_CONFIG[provider].placeholder}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              required
+            />
+          </div>
+        )}
+        <TeamGitCredentials
+          key={provider}
+          provider={provider}
+          baseUrl={baseUrl}
+          onReadyChange={setReady}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            {t('nativeCancel')}
+          </Button>
+          <Button type="submit" disabled={connect.isPending || !ready}>
+            {connect.isPending ? t('nativeConnecting') : t('nativeConnect')}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

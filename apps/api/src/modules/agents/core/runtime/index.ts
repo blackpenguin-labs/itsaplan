@@ -10,7 +10,9 @@ import {
 } from '../service';
 import { getProjectById, type ProjectRow } from '#modules/projects/service';
 import { getCredentialSecret } from '../../integrations/service';
+import { assertModelAddress, modelAt } from '../../integrations/model-address';
 import { listAgentSkills } from '../../skills/service';
+import { chatDecisions } from '../../approvals/continue';
 import { agentToolSet } from '../../tools/service';
 import { buildCustomTools } from './tools/custom-tools';
 import { ACROSS_PROJECT_TOOLS, buildNamedRouteTools, buildRouteTools } from './tools/route-tools';
@@ -21,6 +23,7 @@ import { buildMemory, ensureThread, DEFAULT_LAST_MESSAGES } from './memory';
 import { getMastra } from './observability';
 import { openProjects, runRefusal } from '../run-refusal';
 import { buildOnAgent } from '../agent-build';
+import type { RunBudget } from '../run-budget';
 import { toolArgsText, toolText } from '../../chat-parts';
 import { recordContextUsage, type ContextUsage } from '../../chat-usage';
 import { isChatThreadId, newChatThreadId } from './thread-ids';
@@ -47,21 +50,15 @@ const DEFAULT_INSTRUCTIONS = 'You help the team plan and track its work.';
 // Upper bound on the agent's tool-use loop when the agent has no maxSteps set.
 const DEFAULT_MAX_STEPS = 12;
 
-// Mastra's model config: an object carrying the provider id, model id, and the
-// explicit apiKey (and url for OpenAI-compatible endpoints).
-type ModelConfig = {
-  providerId: string;
-  modelId: string;
-  apiKey: string;
-  url?: string;
-  headers?: Record<string, string>;
-};
-
 // Builds the model config for an agent from its model credential. The credential's
 // integration key is the provider id; its decrypted config carries the apiKey and an
 // optional base URL. The model id is stored on the agent. OpenCode Go rejects a request
 // without an x-opencode-session header, which has to stay the same across one conversation.
-async function resolveModel(row: AiAgentRow, sessionId: string): Promise<ModelConfig> {
+async function resolveModel(
+  row: AiAgentRow,
+  sessionId: string,
+  budget?: RunBudget,
+): Promise<AgentConfig['model']> {
   if (row.modelCredentialId == null) {
     throw new HttpError(400, 'Agent has no model credential set');
   }
@@ -72,12 +69,20 @@ async function resolveModel(row: AiAgentRow, sessionId: string): Promise<ModelCo
   if (!modelId) {
     throw new HttpError(400, `Agent has no model set for provider "${provider}"`);
   }
-  const baseUrl = secret.config.baseUrl ? String(secret.config.baseUrl) : null;
+  await assertModelAddress(provider, secret.config);
+  const apiKey = String(secret.config.apiKey ?? '');
+  if (secret.config.baseUrl) {
+    const address = { providerId: provider, modelId, apiKey, url: String(secret.config.baseUrl) };
+    if (budget && provider === 'openai-compatible' && secret.config.waitForFirstToken === true) {
+      await budget.enable();
+      return modelAt(address, budget);
+    }
+    return modelAt(address);
+  }
   return {
     providerId: provider,
     modelId,
-    apiKey: String(secret.config.apiKey ?? ''),
-    ...(baseUrl ? { url: baseUrl } : {}),
+    apiKey,
     ...(provider === 'opencode-go' ? { headers: { 'x-opencode-session': sessionId } } : {}),
   };
 }
@@ -125,7 +130,7 @@ async function buildAgent(
     (project): project is ProjectRow => project != null,
   );
   if (projects.length !== projectIds.length) throw new HttpError(404, 'Project not found');
-  const model = await resolveModel(row, sessionId);
+  const model = await resolveModel(row, sessionId, opts.budget);
   const skills = await listAgentSkills(row.id);
   const customTools = await agentToolSet(row, { runId: opts.runId });
   const apiKey = await getInternalAgentApiKey(row);
@@ -151,7 +156,10 @@ async function buildAgent(
     // the real API with its key, so its role applies; get_current_date is the one
     // tool with no route; read_skill loads any enabled skills on demand; custom tools
     // are the tools configured on the team and enabled here.
-    tools: { ...coreTools, ...buildCustomTools(customTools, new Set(Object.keys(coreTools))) },
+    tools: {
+      ...coreTools,
+      ...buildCustomTools(customTools, new Set(Object.keys(coreTools)), work),
+    },
     // Conversation memory (last N messages of a thread) when enabled.
     ...(remembers(row, opts)
       ? { memory: buildMemory(row.memoryLastMessages ?? DEFAULT_LAST_MESSAGES) }
@@ -205,7 +213,11 @@ export async function runAgent(
   stepLimit: boolean;
 }> {
   const { agent, row, options, threadId } = await prepareRun(agentId, projectIds, prompt, opts);
-  const result = await agent.generate(prompt, { ...options, abortSignal: opts.abortSignal });
+  const call = { ...options, abortSignal: opts.abortSignal };
+  const result = opts.budget?.enabled
+    ? await (await agent.stream(prompt, call)).getFullOutput()
+    : await agent.generate(prompt, call);
+  if (opts.budget?.enabled && result.error && !opts.abortSignal?.aborted) throw result.error;
   const usage = contextOf(result.usage);
   // A chat thread keeps one number, replaced by each answer. An autonomous run keeps
   // the counts of that run instead, on its own row, so its caller stores them.
@@ -351,6 +363,8 @@ async function prepareRun(
   const threadId = remembers(row, opts)
     ? (opts.threadId ?? newChatThreadId(row.id, opts.callerUserId))
     : null;
+  work.projectIds = open;
+  if (opts.runId == null) work.threadId = threadId;
   const agent = await buildAgent(row, open, opts, threadId ?? randomUUID(), work);
 
   // Mastra's generate/stream have overloaded options; type the shape we use. In
@@ -400,6 +414,8 @@ async function prepareRun(
       prompt,
     );
     options.memory = { thread: threadId, resource: opts.callerUserId };
+    const decisions = opts.runId == null ? await chatDecisions(threadId) : null;
+    if (decisions) options.context = [{ role: 'user', content: decisions }];
   }
   return { agent, row, options, threadId };
 }
@@ -415,6 +431,7 @@ export type RunOpts = {
   // Ends the model call and the tool loop when it fires, which is how a run is held to
   // the wall time its team allows.
   abortSignal?: AbortSignal;
+  budget?: RunBudget;
   threadId?: string | null;
   continuesThread?: boolean;
   issueId?: number | null;
@@ -440,6 +457,8 @@ type RunOptions = {
   modelSettings?: { temperature: number };
   providerOptions?: ProviderOptions;
   memory?: { thread: string; resource: string };
+  // Read by this answer only: the memory does not keep it.
+  context?: AgentExecutionOptions['context'];
   abortSignal?: AbortSignal;
 };
 

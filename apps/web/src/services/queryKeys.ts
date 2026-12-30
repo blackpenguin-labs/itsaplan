@@ -15,6 +15,16 @@ export const qk = {
   joinableWorkspaces: ['joinableWorkspaces'] as const,
   joinableWorkspacesSearch: (search: string) => ['joinableWorkspaces', search] as const,
   joinRequest: (id: number) => ['joinRequest', id] as const,
+  agentApprovals: ['agentApprovals'] as const,
+  agentApprovalList: (params: unknown) => ['agentApprovals', 'list', params] as const,
+  agentApprovalCounts: (scope: unknown, channel: unknown) =>
+    ['agentApprovals', 'counts', scope, channel] as const,
+  agentApproval: (id: number) => ['agentApprovals', 'one', id] as const,
+  agentApprovalAssignees: (id: number) => ['agentApprovals', 'one', id, 'assignees'] as const,
+  approvalActions: (teamId: number) => ['approvalActions', teamId] as const,
+  approvalActionOptions: (teamId: number) => ['approvalActions', teamId, 'options'] as const,
+  approvalActionPage: (teamId: number, params: unknown) =>
+    ['approvalActions', teamId, params] as const,
   receivedInvitesPage: (userId: string, email: string, params: unknown) =>
     ['receivedInvites', userId, email, params] as const,
   runnerQueue: ['runnerQueue'] as const,
@@ -32,6 +42,8 @@ export const qk = {
   // invalidating the workspace refreshes all of them.
   workspace: (workspaceId: number) => ['workspace', workspaceId] as const,
   workspaceManagers: (workspaceId: number) => ['workspace', workspaceId, 'managers'] as const,
+  workspaceNotifications: (workspaceId: number) =>
+    ['workspace', workspaceId, 'notifications'] as const,
   workspaceSlack: (workspaceId: number) => ['workspace', workspaceId, 'slack'] as const,
   workspaceDiscord: (workspaceId: number) => ['workspace', workspaceId, 'discord'] as const,
   workspaceManagerCandidates: (workspaceId: number, search: string) =>
@@ -62,8 +74,10 @@ export const qk = {
   // Every project of the team, for the pickers and the MCP switches that act on all
   // of them.
   teamProjectOptions: (teamId: number) => ['team', teamId, 'projects', 'options'] as const,
-  // Every page of a team's projects and its options list, for a write that changes
-  // what they show.
+  // The same projects with where one member of the team stands in each.
+  teamMemberProjects: (teamId: number, userId: string) =>
+    ['team', teamId, 'projects', 'member', userId] as const,
+  // Every list of a team's projects, for a write that changes what they show.
   anyTeamProjects: (teamId: number) => ['team', teamId, 'projects'] as const,
   // One project the team owns, loaded when its row is opened, and one page of its
   // members (the search term and the window scope the entry).
@@ -74,7 +88,7 @@ export const qk = {
   // Every team detail and every project of one, for a write that changes what any
   // of them shows (a project gained or lost a member).
   anyTeam: ['team'] as const,
-  // A team's notification provider credentials.
+  // The notification settings of a team that still has its own.
   notificationSettings: (teamId: number) => ['notificationSettings', teamId] as const,
   // The board scaffold (columns/types/labels/fields/viewer) for a project.
   project: (projectKey: string) => ['workItems', projectKey] as const,
@@ -304,22 +318,20 @@ export const qk = {
     ['workspaceAiAgents', workspaceId, 'page', read] as const,
   workspaceAgentProviders: (workspaceId: number, pick: unknown) =>
     ['workspaceAiAgents', workspaceId, 'providers', pick] as const,
-  // The agents the caller may chat with from the home page, and what they may do with agents
-  // there.
+  // The agents the caller may chat with from Home of a workspace, and what they may do with
+  // agents there.
   homeChatAgents: ['aiAgents', 'home'] as const,
-  agentAccess: ['aiAgents', 'access'] as const,
-  // The caller's chat threads with the agents of a project, or of the home page's chat
-  // for null (the chat history) and the transcript of one thread (restored when a thread
-  // is opened). A search is a list of its own, so the unsearched list stays cached while
-  // one is typed.
-  chatThreadLists: (projectKey: string | null) => ['aiAgents', projectKey, 'threadList'] as const,
-  chatThreads: (projectKey: string | null, q = '') =>
-    ['aiAgents', projectKey, 'threadList', q] as const,
+  agentAccess: (workspaceId: number) => ['aiAgents', 'access', workspaceId] as const,
+  // The caller's chat threads with the agents of a project, or of a workspace's Home
+  // (useChatKey), which are the chat history, and the transcript of one thread (restored when
+  // a thread is opened). A search is a list of its own, so the unsearched list stays cached
+  // while one is typed.
+  chatThreadLists: (chatKey: string) => ['aiAgents', chatKey, 'threadList'] as const,
+  chatThreads: (chatKey: string, q = '') => ['aiAgents', chatKey, 'threadList', q] as const,
   // The starred ones: the group on top of the history, and what the star of the open chat
   // reads its state from.
-  favoriteChatThreads: (projectKey: string | null) =>
-    ['aiAgents', projectKey, 'favoriteThreads'] as const,
-  chatAgentRanking: (projectKey: string | null) => ['aiAgents', projectKey, 'ranking'] as const,
+  favoriteChatThreads: (chatKey: string) => ['aiAgents', chatKey, 'favoriteThreads'] as const,
+  chatAgentRanking: (chatKey: string) => ['aiAgents', chatKey, 'ranking'] as const,
   agentThreadMessages: (projectKey: string | null, agentId: number, threadId: string) =>
     ['aiAgents', projectKey, agentId, 'threads', threadId] as const,
   // Everything integration-scoped. A credential belongs to the team, so changing one
@@ -488,9 +500,10 @@ export const qk = {
   linkedAccountInfo: (id: string) => ['linkedAccounts', id] as const,
   gitAccounts: ['gitAccounts'] as const,
   // The signed-in user's notification preferences in every project, and the accounts the
-  // notifications go to: Telegram, one per Slack workspace, and Discord (notifications page).
+  // notifications go to: one per Telegram bot, one per Slack workspace, and Discord
+  // (notifications page).
   notificationPreferences: ['notificationPreferences'] as const,
-  telegramAccount: ['telegramAccount'] as const,
+  telegramAccounts: ['telegramAccounts'] as const,
   slackAccounts: ['slackAccounts'] as const,
   discordAccount: ['discordAccount'] as const,
   // Whether the instance sends Web Push, the browsers the signed-in user turned it on in,
@@ -511,6 +524,7 @@ export const qk = {
   // sign-in providers (Google and OIDC) and the Telegram bot. Not scoped to a project.
   instanceAuthSettings: ['instanceAuthSettings'] as const,
   joinTargets: ['joinTargets'] as const,
+  instanceProblems: ['instanceProblems'] as const,
   instanceEmailSettings: ['instanceEmailSettings'] as const,
   instanceGoogleSettings: ['instanceGoogleSettings'] as const,
   instanceOidcSettings: ['instanceOidcSettings'] as const,

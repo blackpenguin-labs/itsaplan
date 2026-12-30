@@ -34,10 +34,6 @@
   "notes": "Notizen",
   "documents": "Dokumente",
   "aiTeam": "KI-Team",
-  "firstAgent": {
-    "add": "Ersten Agenten hinzufügen",
-    "text": "Delegieren Sie Vorgänge an ihn, erwähnen Sie ihn in Kommentaren oder chatten Sie mit ihm."
-  },
   "aiAgents": "KI-Agenten",
   "members": "Mitglieder",
   "public": "Öffentliche Links",
@@ -52,6 +48,7 @@
   "api": "API",
   "mcpServer": "MCP-Server",
   "godMode": "God-Modus",
+  "godModeProblems": "God-Modus: Konfigurationsprobleme",
   "godModeSection": "God-Modus: {section}",
   "instanceSettings": "Instanzeinstellungen",
   "backToApp": "Zurück zur App",
@@ -60,12 +57,22 @@
   "noProjects": "Noch keine Projekte",
   "newTeam": "Neues Team",
   "manageTeams": "Teams verwalten",
+  "teamHint": "Ein Team fasst Personen und die Projekte zusammen, an denen sie arbeiten.",
+  "projectHint": "Ein Projekt fasst die Vorgänge, Zyklen, Initiativen, Dokumente und Notizen zu einem Produkt oder Ziel zusammen.",
+  "firstTeam": {
+    "title": "Beginnen Sie mit Ihrem ersten Team",
+    "memberTitle": "Sie sind noch in keinem Team"
+  },
+  "firstProject": {
+    "title": "Fügen Sie das erste Projekt hinzu",
+    "memberTitle": "Sie sind noch in keinem Projekt dieses Teams"
+  },
   "role": "Rolle: {role}",
   "search": "Suchen oder Befehl ausführen…",
   "searchHint": "Suchen oder Befehl ausführen ({key})",
   "newIssueHint": "Neuer Vorgang ({key})",
-  "agentsPanel": "KI-Chat und Agentenläufe",
-  "runningRuns": "{count, plural, one {# Lauf aktiv} other {# Läufe aktiv}}",
+  "agentsPanel": "KI-Chat und Agentensitzungen",
+  "runningRuns": "{count, plural, one {# Sitzung aktiv} other {# Sitzungen aktiv}}",
   "sections": "Abschnitte",
   "groups": {
     "project": "Projekt",
@@ -101,8 +108,8 @@
   },
   "boards": "Boards",
   "acrossProjects": "Projektübergreifend",
-  "agentRuns": "Agentenläufe",
-  "allRuns": "Alle Läufe",
+  "agentRuns": "Agentensitzungen",
+  "allRuns": "Alle Sitzungen",
   "agents": "Agenten",
   "findProject": "Projekt suchen",
   "resizeSidebar": "Ziehen, um die Seitenleiste anzupassen, doppelt klicken zum Zurücksetzen",

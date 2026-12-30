@@ -1,34 +1,50 @@
 import { useMemo, useRef } from 'react';
 import { DndContext } from '@dnd-kit/core';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { horizontalListSortingStrategy, SortableContext } from '@dnd-kit/sortable';
 import type { BoardIssue, Issue } from '@/lib/api/endpoints/issues';
 import {
   buildGroups,
-  buildMaps,
+  groupIssues,
   mergeAssign,
   nestIssues,
+  reorderStatusColumns,
   sortIssues,
+  statusColumns,
   type WorkItemsViewProps,
   type IssueGroup,
 } from '@/utils/project';
 import { isActiveFilterSet } from '@/utils/filters';
+import { VirtualRows } from '@/components/common/virtual-rows/VirtualRows';
+import { useIsPhone } from '@/hooks/useIsPhone';
+import { usePermissions } from '@/hooks/usePermissions';
 import { usePersistedSet } from '@/hooks/usePersistedSet';
+import { useStableCallback } from '@/hooks/useStableCallback';
 import { useBoardDnd } from '../../hooks/useBoardDnd';
+import { useMaps } from '../../hooks/useMaps';
 import { useMoveIssues } from '../../hooks/useMoveIssues';
 import { wipStateFor } from '../../utils/wipLimit';
 import { useGroupLabels } from '@/hooks/useGroupLabels';
 import { usePublishIssueOrder } from '@/hooks/usePublishIssueOrder';
 import { useSelection } from '../../context/useSelection';
-import { GroupDot } from '../shared/GroupDot';
-import { WipCount } from './WipCount';
-import { SelectAllToggle } from '../shared/SelectAllToggle';
 import { CardOverlay } from './CardOverlay';
 import { SwimlaneCell } from './SwimlaneCell';
+import { SwimlaneColumnHeader } from './SwimlaneColumnHeader';
 import { SwimlaneHeader } from './SwimlaneHeader';
-import { boardCollision, COLUMN_WIDTH, collapsedSwimlanesKey } from '../../utils/kanban';
+import { SwimlaneHeaderCell } from './SwimlaneHeaderCell';
+import { isSubgroupFolded, toggleSubgroup } from '../../utils/subgroupFold';
+import { columnDragId } from '../../utils/dnd';
+import {
+  buildColumnGroups,
+  COLUMN_WIDTH,
+  collapsedSwimlanesKey,
+  statusColumnId,
+  swimlaneCollision,
+} from '../../utils/kanban';
 
-// One flattened swimlane block: its header, then a row of columns.
-interface SwimlaneRow {
+// The pinned swimlane header stays right under the column headers.
+const COLUMN_HEADER_H = 41;
+
+interface Swimlane {
   swimlane: IssueGroup;
   count: number;
   // Column groups paired with this swimlane's issues for each column, in
@@ -36,32 +52,62 @@ interface SwimlaneRow {
   cells: { column: IssueGroup; issues: BoardIssue[] }[];
 }
 
-// Swimlane board: columns split into horizontal swimlanes. The swimlanes are the
-// virtualized unit (only the ones near the viewport are in the DOM); within a
-// visible swimlane every card renders, since a swimlane's per-column list is
-// short. The whole board scrolls both axes together so the columns stay aligned
-// with the sticky column header row.
+// The swimlanes flattened for the virtualizer: a header, then its row of columns unless folded.
+// `gap` is the empty room above the header, 0 unless the swimlanes stand apart.
+type SwimlaneRow =
+  { kind: 'header'; lane: Swimlane; gap: number } | { kind: 'cells'; lane: Swimlane };
+
+const rowKey = (row: SwimlaneRow) => `${row.kind}|${row.lane.swimlane.key}`;
+const rowHeight = (row: SwimlaneRow) => (row.kind === 'header' ? 32 + row.gap : 228);
+const pinnedRow = (row: SwimlaneRow) =>
+  row.kind === 'header' ? { level: 0 as const, gap: row.gap } : null;
+
+// Swimlane board: columns split into horizontal swimlanes. Only the swimlanes near
+// the viewport are in the DOM; within a visible swimlane every card renders, since
+// a swimlane's per-column list is short. The whole board scrolls both axes together
+// so the columns stay aligned with the sticky column header row, and the header of
+// the swimlane in view stays under that row.
 export default function SwimlaneBoard({
   project,
   filters,
   columnCounts,
   settings,
+  onSettingsChange,
   onOpenIssue,
   readOnly,
   scoped,
 }: WorkItemsViewProps) {
   const groupLabels = useGroupLabels();
   const filtered = isActiveFilterSet(filters);
-  const dnd = useBoardDnd(readOnly);
-  const moveIssues = useMoveIssues(project, settings.sort, columnCounts);
+  const isPhone = useIsPhone();
+  const { can } = usePermissions();
+  const canDragColumns = !readOnly && can('work_items', 'edit') && settings.group === 'status';
+  const allStatusColumns = useMemo(() => statusColumns(project).map(([c]) => c), [project]);
+  const reorderColumn = useStableCallback((activeId: number, overId: number) => {
+    const next = reorderStatusColumns(allStatusColumns, settings.statusOrder, activeId, overId);
+    onSettingsChange({ ...settings, statusOrder: next });
+  });
+  const dnd = useBoardDnd(readOnly, canDragColumns ? reorderColumn : undefined);
+  const moveIssues = useMoveIssues(project, settings.sort, columnCounts, settings.statusOrder);
   const selection = useSelection();
   const collapsed = usePersistedSet(collapsedSwimlanesKey(project.project.id, settings.subgroup));
 
-  // Memoized: every card takes the maps, and a new object renders every card again.
-  const maps = useMemo(() => buildMaps(project), [project]);
-  const columnGroups = buildGroups(project, settings.group, groupLabels, filters);
-  const swimlaneGroups = buildGroups(project, settings.subgroup, groupLabels, filters);
-  const sorted = sortIssues(project.issues, settings.sort, project);
+  const maps = useMaps(project);
+  const columnGroups = buildColumnGroups(
+    project,
+    settings.group,
+    groupLabels,
+    filters,
+    settings.statusOrder,
+  );
+  const swimlaneGroups = buildGroups(
+    project,
+    settings.subgroup,
+    groupLabels,
+    filters,
+    settings.statusOrder,
+  );
+  const sorted = sortIssues(project.issues, settings.sort, project, settings.statusOrder);
   const nested = nestIssues(
     swimlaneGroups,
     columnGroups,
@@ -82,32 +128,41 @@ export default function SwimlaneBoard({
     ? columnGroups
     : columnGroups.filter((c) => (columnTotals.get(c.key) ?? 0) > 0);
 
-  // Build one row per swimlane, dropping empty swimlanes when empty groups are
-  // hidden.
-  const rows: SwimlaneRow[] = [];
+  // Empty swimlanes are dropped when empty groups are hidden.
+  const lanes: Swimlane[] = [];
   for (const swimlane of swimlaneGroups) {
     const inner = nested.get(swimlane.key)!;
     const count = columns.reduce((n, c) => n + (inner.get(c.key)?.length ?? 0), 0);
     if (!settings.showEmptyGroups && count === 0) continue;
-    rows.push({
+    lanes.push({
       swimlane,
       count,
       cells: columns.map((column) => ({ column, issues: inner.get(column.key) ?? [] })),
     });
   }
 
+  const isFolded = (lane: Swimlane) =>
+    isSubgroupFolded(collapsed.values, lane.swimlane.key, lane.count);
+
+  const rows = lanes.flatMap((lane, index): SwimlaneRow[] => {
+    const blockGap = index === 0 ? 8 : 24;
+    const gap = settings.separateGroups ? blockGap : 0;
+    const header: SwimlaneRow = { kind: 'header', lane, gap };
+    return isFolded(lane) ? [header] : [header, { kind: 'cells', lane }];
+  });
+
   // Swimlane by swimlane, each from its first column on.
   usePublishIssueOrder(
-    rows
-      .filter((row) => !collapsed.values.has(row.swimlane.key))
-      .flatMap((row) => row.cells.flatMap((cell) => cell.issues.map((i) => i.id))),
+    lanes
+      .filter((lane) => !isFolded(lane))
+      .flatMap((lane) => lane.cells.flatMap((cell) => cell.issues.map((i) => i.id))),
   );
 
   // Every visible issue id per column, across swimlanes — the target of a column
   // header's select-all.
   const idsByColumn = new Map<string, number[]>();
-  for (const row of rows) {
-    for (const cell of row.cells) {
+  for (const lane of lanes) {
+    for (const cell of lane.cells) {
       const list = idsByColumn.get(cell.column.key) ?? [];
       for (const i of cell.issues) list.push(i.id);
       idsByColumn.set(cell.column.key, list);
@@ -115,16 +170,6 @@ export default function SwimlaneBoard({
   }
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 260,
-    overscan: 3,
-    // A scroll step renders in a normal React update, not in flushSync inside the
-    // scroll event, which blocks every scroll event on a slow CPU.
-    useFlushSync: false,
-    getItemKey: (index) => rows[index].swimlane.key,
-  });
 
   // A drop between two cards only holds when the view is ordered manually; with any
   // other sort the cell alone takes the drop (useMoveIssues).
@@ -139,18 +184,78 @@ export default function SwimlaneBoard({
     issueIds: number[],
     index: number,
   ) {
-    const assign = mergeAssign(column.assign, swimlane.assign);
-    if (assign) moveIssues(issueIds, assign, cellIssues, index);
+    const inColumns = groupIssues(columnGroups, sorted, settings.group);
+    const inSwimlanes = groupIssues(swimlaneGroups, sorted, settings.subgroup);
+    const assign = mergeAssign(
+      { assign: column.assign, issues: inColumns.get(column.key) ?? [] },
+      { assign: swimlane.assign, issues: inSwimlanes.get(swimlane.key) ?? [] },
+    );
+    moveIssues(issueIds, assign, cellIssues, index);
+  }
+
+  function renderRow(row: SwimlaneRow) {
+    const { swimlane, count, cells } = row.lane;
+    if (row.kind === 'cells') {
+      return (
+        <div className="flex gap-3 px-4 pt-2 pb-4">
+          {cells.map(({ column, issues }) => (
+            <SwimlaneCell
+              key={column.key}
+              project={project}
+              issues={issues}
+              maps={maps}
+              properties={settings.properties}
+              cellKey={`${swimlane.key}|${column.key}`}
+              manualOrder={manualOrder}
+              readOnly={readOnly}
+              onOpenIssue={onOpenIssue}
+              onMoveIssue={(issueIds, index) =>
+                moveIssue(swimlane, column, issues, issueIds, index)
+              }
+            />
+          ))}
+        </div>
+      );
+    }
+    return (
+      <div style={{ paddingTop: row.gap }}>
+        <div className="relative">
+          <SwimlaneHeader
+            swimlane={swimlane}
+            count={count}
+            separate={settings.separateGroups}
+            collapsed={isFolded(row.lane)}
+            onToggle={() => collapsed.update((marks) => toggleSubgroup(marks, swimlane.key, count))}
+          />
+          <div className="pointer-events-none absolute inset-0 flex gap-3 px-4">
+            {cells.map(({ column, issues }) => (
+              <SwimlaneHeaderCell
+                key={column.key}
+                cellKey={`${swimlane.key}|${column.key}`}
+                onDrop={(issueIds) => moveIssue(swimlane, column, issues, issueIds, issues.length)}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // Inner width so the sticky header and every swimlane share one horizontal
   // scroll; gap-3 (12px) between columns matches the flat board.
   const innerWidth = columns.length * COLUMN_WIDTH + Math.max(0, columns.length - 1) * 12 + 32;
+  const canReorderColumns = canDragColumns && !isPhone && columns.length > 1;
+  const sortableIds = canReorderColumns
+    ? columns.flatMap((c) => {
+        const id = statusColumnId(c);
+        return id != null ? [columnDragId(id)] : [];
+      })
+    : [];
 
   return (
     <DndContext
       sensors={dnd.sensors}
-      collisionDetection={boardCollision}
+      collisionDetection={swimlaneCollision}
       onDragStart={dnd.onDragStart}
       onDragEnd={dnd.onDragEnd}
     >
@@ -158,89 +263,53 @@ export default function SwimlaneBoard({
           selection, like Escape. */}
       <div
         ref={scrollRef}
+        data-board-area=""
         className="h-full overflow-auto"
-        onClick={() => selection.isSelecting && selection.clear()}
+        onClick={selection.clear}
       >
-        <div style={{ width: innerWidth }}>
+        <div className="relative" style={{ width: innerWidth }}>
           {/* Column header row, sticky so it stays put while swimlanes scroll. */}
-          <div
-            className="sticky top-0 z-10 flex gap-3 border-b border-divider bg-background px-4 py-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {columns.map((column) => (
-              <div
-                key={column.key}
-                className="group/column flex items-center gap-2 text-sm font-medium text-foreground"
-                style={{ width: COLUMN_WIDTH }}
-              >
-                <GroupDot group={column} />
-                <span className="truncate">{column.name}</span>
-                {/* The limit is the whole column's, so it sits here rather than on
-                    the swimlane cells, whose counts stay plain. */}
-                <WipCount
-                  filteredCount={columnTotals.get(column.key) ?? 0}
+          <SortableContext items={sortableIds} strategy={horizontalListSortingStrategy}>
+            <div
+              data-pinned-row=""
+              className="sticky top-0 z-10 flex gap-3 border-b border-divider bg-background px-4"
+              style={{ height: COLUMN_HEADER_H }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {columns.map((column) => (
+                <SwimlaneColumnHeader
+                  key={column.key}
+                  column={column}
+                  total={columnTotals.get(column.key) ?? 0}
                   wip={scoped ? null : wipOf(column)}
                   filtered={filtered}
+                  issueIds={idsByColumn.get(column.key) ?? []}
+                  readOnly={readOnly}
+                  sortable={canReorderColumns}
                 />
-                {!readOnly && (
-                  <SelectAllToggle ids={idsByColumn.get(column.key) ?? []} className="ml-auto" />
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </SortableContext>
 
-          <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
-            {virtualizer.getVirtualItems().map((vi) => {
-              const row = rows[vi.index];
-              const isCollapsed = collapsed.values.has(row.swimlane.key);
-              return (
-                <div
-                  key={vi.key}
-                  data-index={vi.index}
-                  ref={virtualizer.measureElement}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    transform: `translateY(${vi.start}px)`,
-                  }}
-                >
-                  <SwimlaneHeader
-                    swimlane={row.swimlane}
-                    count={row.count}
-                    collapsed={isCollapsed}
-                    onToggle={() => collapsed.toggle(row.swimlane.key)}
-                  />
-
-                  {!isCollapsed && (
-                    <div className="flex gap-3 px-4 pt-2 pb-4">
-                      {row.cells.map(({ column, issues }) => (
-                        <SwimlaneCell
-                          key={column.key}
-                          project={project}
-                          issues={issues}
-                          maps={maps}
-                          properties={settings.properties}
-                          cellKey={`${row.swimlane.key}|${column.key}`}
-                          manualOrder={manualOrder}
-                          readOnly={readOnly}
-                          onOpenIssue={onOpenIssue}
-                          onMoveIssue={(issueIds, index) =>
-                            moveIssue(row.swimlane, column, issues, issueIds, index)
-                          }
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <VirtualRows
+            rows={rows}
+            rowKey={rowKey}
+            rowHeight={rowHeight}
+            overscan={6}
+            pinnedRow={pinnedRow}
+            pinnedTop={COLUMN_HEADER_H}
+            scrollRef={scrollRef}
+            renderRow={renderRow}
+          />
         </div>
       </div>
 
-      <CardOverlay issues={project.issues} maps={maps} properties={settings.properties} />
+      <CardOverlay
+        issues={project.issues}
+        maps={maps}
+        properties={settings.properties}
+        groups={canReorderColumns ? columns : undefined}
+      />
     </DndContext>
   );
 }

@@ -56,7 +56,6 @@ export interface Issue {
   title: string;
   description: string;
   priority: string | null;
-  // Time is in minutes; the UI enters and shows it as hours and minutes.
   estimatePoints: number | null;
   estimateMinutes: number | null;
   // The sum of the issue's logged time entries, 0 when nothing was logged. The
@@ -176,6 +175,8 @@ export interface CycleRef {
 // returns a plain Issue. The board payload leaves the description out: read it with
 // getIssue.
 export interface BoardIssue extends Issue {
+  // The first image attachment. Public boards omit it.
+  imagePreviewUrl?: string;
   links: IssueLinkRef[];
   // How many subtasks the issue has, archived ones included. The board carries
   // only active issues, so an archived subtask shows up nowhere else — and a

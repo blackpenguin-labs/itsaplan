@@ -165,6 +165,7 @@ beforeEach(async () => {
       configurable: true,
       value: async (url: string, init?: RequestInit) => {
         requests.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
+        if (new URL(url).pathname === '/workspaces') return Response.json([{ id: 1 }]);
         if (init?.method === 'POST' && typeof init.body === 'string') {
           posts.push(JSON.parse(init.body));
         }
@@ -595,7 +596,10 @@ describe('AiChatThread', () => {
   it('sends the question it was opened with once, through the home page routes', async () => {
     answer = () => new Response('', { headers: { 'content-type': 'text/event-stream' } });
     await renderThread({ projectKey: null, threadId: null, prompt: { text: 'What is late?' } });
-    assert.deepEqual(requests, ['POST /ai-agents/1/run/stream']);
+    assert.deepEqual(
+      requests.filter((one) => one.startsWith('POST')),
+      ['POST /ai-agents/1/run/stream'],
+    );
     assert.equal(sent, 1);
   });
 
@@ -605,10 +609,9 @@ describe('AiChatThread', () => {
     const { qk } = await import('@/services/queryKeys');
     await renderWithPicker(undefined, 'en', { threadId: null });
     client.setDefaultOptions({ queries: { staleTime: Infinity, retry: false } });
-    client.setQueryData(qk.agentAccess, { chat: true, createTeamIds: [] });
-    client.setQueryData(qk.homeChatAgents, [{ ...external, teamName: 'Team' }]);
+    client.setQueryData(qk.agentAccess(1), { chat: true, createTeamIds: [] });
+    client.setQueryData([...qk.homeChatAgents, 1], [{ ...external, teamName: 'Team' }]);
     client.setQueryData(qk.teams, []);
-    client.setQueryData(qk.workspaces, []);
     let prompt: ChatPrompt | undefined;
     const shell = {
       onChatWithAgent: (id, open) => {

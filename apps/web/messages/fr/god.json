@@ -169,10 +169,8 @@
     "default": "Par défaut",
     "defaultUndeletable": "Le rôle par défaut ne peut pas être supprimé",
     "columns": {
-      "role": "Rôle",
-      "permissions": "Autorisations"
+      "role": "Rôle"
     },
-    "edit": "Modifier le rôle",
     "delete": "Supprimer le rôle",
     "deleteTitle": "Supprimer le rôle « {name} »",
     "deleteDescription": "Cette action est irréversible."
@@ -219,21 +217,23 @@
     "embedSitesHint": "Seuls ces sites peuvent intégrer les documents, tickets et vues partagés par lien public. Si la liste est vide, aucun site ne le peut. Saisissez chaque site sous la forme https://example.com, en les séparant par des virgules.",
     "embedSitesInvalid": "Saisissez chaque site sous la forme https://example.com, sans chemin.",
     "embedSaved": "Sites de confiance enregistrés. Ils s'appliquent en moins d'une minute.",
-    "traceRetention": "Conserver les traces d'exécution",
-    "traceRetentionHint": "Une trace enregistre les appels au modèle et aux outils d'une exécution d'agent. Passé ce délai, elle est supprimée et les tableaux de consommation ne comptent plus cette exécution.",
+    "traceRetention": "Conserver les traces de session",
+    "traceRetentionHint": "Une trace enregistre les appels au modèle et aux outils d'une session d'agent. Passé ce délai, elle est supprimée et les tableaux de consommation ne comptent plus cette session.",
     "traceDays": "{days, plural, one {# jour} other {# jours}}",
     "traceForever": "Toujours",
-    "maxRunTime": "Durée maximale d'exécution",
-    "maxRunTimeHint": "Une exécution qui dure plus longtemps est arrêtée et enregistrée comme échouée. La limite propre d'un agent ne peut être que plus courte. Les discussions n'ont pas de limite.",
+    "maxRunTime": "Durée maximale de session",
+    "maxRunTimeHint": "Une session qui dure plus longtemps est arrêtée et enregistrée comme échouée. La limite propre d'un agent ne peut être que plus courte. Les discussions n'ont pas de limite.",
+    "modelWait": "Attente du modèle par session (secondes)",
+    "modelWaitHint": "Uniquement pour les identifiants compatibles OpenAI avec attente du premier jeton activée. Tous les appels de la session se partagent ce délai supplémentaire pour le réseau, la file d’attente et le traitement de la demande. À 0, l’attente compte dans la durée maximale de la session.",
     "runMinutes": "{minutes, plural, one {# minute} other {# minutes}}",
     "runSeconds": "{seconds} s",
-    "concurrentRuns": "Exécutions simultanées",
-    "concurrentRunsHint": "Nombre d'exécutions d'agents en même temps sur cette instance. Les autres attendent en file d'attente. Les discussions et les agents externes ne comptent pas. 0 signifie sans limite.",
+    "concurrentRuns": "Sessions simultanées",
+    "concurrentRunsHint": "Nombre de sessions d'agents en même temps sur cette instance. Les autres attendent en file d'attente. Les discussions et les agents externes ne comptent pas. 0 signifie sans limite.",
     "concurrentRunsInvalid": "Saisissez un nombre entier entre 0 et {max}.",
     "answerLimit": "Longueur maximale des réponses",
     "answerLimitHint": "Nombre de caractères de la réponse d'un agent qui sont enregistrés. Le reste est coupé. Les discussions affichent la réponse entière, mais les agents externes ne reçoivent que la partie enregistrée comme historique. 0 signifie sans limite.",
     "answerLimitInvalid": "Saisissez un nombre entier entre 0 et {max, number}.",
-    "answerLimitNone": "Aucune limite. Les réponses longues sont enregistrées en entier et peuvent ralentir le chargement des listes d'exécutions."
+    "answerLimitNone": "Aucune limite. Les réponses longues sont enregistrées en entier et peuvent ralentir le chargement des listes de sessions."
   },
   "authentication": {
     "saved": "Paramètres d'authentification enregistrés",
@@ -331,7 +331,7 @@
     "webhookLeaseNote": "Choisissez une durée de réservation supérieure au délai d'attente. Les durées de réservation sont en secondes, les délais d'attente en millisecondes.",
     "webhookTimeoutNote": "Choisissez un délai d'attente inférieur à la durée de réservation. Les durées de réservation sont en secondes, les délais d'attente en millisecondes.",
     "agentLeaseNote": "Choisissez une durée de réservation supérieure au délai d'attente de la section Agents avec une URL de l'endpoint. Les durées de réservation sont en secondes, les délais d'attente en millisecondes.",
-    "invocationTimeoutNote": "Choisissez un délai d'attente inférieur aux durées de réservation des sections Exécutions des agents et Chat avec les agents. Les durées de réservation sont en secondes, les délais d'attente en millisecondes.",
+    "invocationTimeoutNote": "Choisissez un délai d'attente inférieur aux durées de réservation des sections Sessions d'agents et Chat avec les agents. Les durées de réservation sont en secondes, les délais d'attente en millisecondes.",
     "webhooks": {
       "title": "Webhooks",
       "description": "Comment les envois partent et sont retentés, quand un webhook en échec est désactivé, et combien de temps le journal est conservé.",
@@ -369,14 +369,14 @@
       "pollIntervalMsHint": "La fréquence à laquelle les imports en file d'attente démarrent."
     },
     "agentRuns": {
-      "title": "Exécutions des agents",
-      "description": "Comment les exécutions d'agents en file d'attente et planifiées démarrent et sont retentées.",
+      "title": "Sessions d'agents",
+      "description": "Comment les sessions d'agents en file d'attente et planifiées démarrent et sont retentées.",
       "pollIntervalMs": "Intervalle de vérification (ms)",
-      "pollIntervalMsHint": "La fréquence à laquelle les exécutions sont prises dans la file d'attente et les planifications arrivées à échéance y sont ajoutées.",
+      "pollIntervalMsHint": "La fréquence à laquelle les sessions sont prises dans la file d'attente et les planifications arrivées à échéance y sont ajoutées.",
       "maxAttempts": "Tentatives max.",
-      "maxAttemptsHint": "Le nombre de fois qu'une exécution est lancée avant d'être enregistrée comme échouée.",
+      "maxAttemptsHint": "Le nombre de fois qu'une session est lancée avant d'être enregistrée comme échouée.",
       "leaseSeconds": "Durée de réservation (s)",
-      "leaseSecondsHint": "Une exécution interrompue reprend après ce délai. Pour les agents internes, ce délai n'est jamais plus court que la Durée maximale d'exécution définie dans Général."
+      "leaseSecondsHint": "Une session interrompue reprend après ce délai. Pour les agents internes, ce délai n'est jamais plus court que la Durée maximale de session définie dans Général."
     },
     "agentChat": {
       "title": "Chat avec les agents",
@@ -404,11 +404,11 @@
     },
     "sweeps": {
       "title": "Archivage et nettoyage",
-      "description": "La fréquence à laquelle les tickets fermés et inactifs sont archivés, et les anciennes traces d'exécution et les liens publics expirés supprimés.",
+      "description": "La fréquence à laquelle les tickets fermés et inactifs sont archivés, et les anciennes traces de session et les liens publics expirés supprimés.",
       "autoArchiveMinutes": "Intervalle d'archivage (min)",
       "autoArchiveMinutesHint": "La fréquence à laquelle les tickets fermés et inactifs sont archivés dans les projets où l'Archivage est activé.",
       "tracePruneMinutes": "Intervalle de nettoyage des traces (min)",
-      "tracePruneMinutesHint": "La fréquence à laquelle sont supprimées les traces d'exécution plus anciennes que Conserver les traces d'exécution dans Général.",
+      "tracePruneMinutesHint": "La fréquence à laquelle sont supprimées les traces de session plus anciennes que Conserver les traces de session dans Général.",
       "shareExpiryMinutes": "Intervalle de nettoyage des liens (min)",
       "shareExpiryMinutesHint": "La fréquence à laquelle les liens publics expirés sont supprimés. Un lien cesse de s'ouvrir à son expiration, quelle que soit cette valeur."
     },
@@ -460,8 +460,8 @@
     "timeout": "Délai d'attente (s)",
     "optional": "Facultatif",
     "apiKey": "Clé d'API",
-    "teamNotifications": "Notifications des équipes",
-    "teamNotificationsHint": "Permet aux équipes d'envoyer leurs notifications via ce fournisseur plutôt que d'en configurer un. Chaque équipe choisit de l'utiliser ou non.",
+    "workspaceNotifications": "Notifications des espaces de travail",
+    "workspaceNotificationsHint": "Permet aux espaces de travail d'envoyer leurs notifications via ce fournisseur. Chaque espace de travail peut toujours utiliser le sien.",
     "test": "Envoyer un e-mail de test",
     "testing": "Envoi…",
     "testHint": "Envoyer un vrai message avec les paramètres actuels, sans les enregistrer.",
@@ -556,6 +556,9 @@
       "mentioned": {
         "name": "Mention sur un ticket"
       },
+      "commentMentioned": {
+        "name": "Mention dans un commentaire"
+      },
       "commented": {
         "name": "Nouveau commentaire"
       },
@@ -566,10 +569,28 @@
         "name": "Réaction à un commentaire"
       },
       "documentMentioned": {
-        "name": "Mention dans un document"
+        "name": "Mention dans une page"
       },
       "documentCommentMentioned": {
-        "name": "Mention dans un commentaire de document"
+        "name": "Mention dans un commentaire de page"
+      },
+      "approvalReceived": {
+        "name": "Un agent a besoin d'une approbation"
+      },
+      "approvalAssigned": {
+        "name": "Demande d'agent transmise à vous"
+      },
+      "approvalApproved": {
+        "name": "Demande d'agent approuvée"
+      },
+      "approvalRejected": {
+        "name": "Demande d'agent refusée"
+      },
+      "approvalCanceled": {
+        "name": "Demande d'agent plus nécessaire"
+      },
+      "approvalPassedOn": {
+        "name": "Demande d'agent transmise à une autre personne"
       },
       "test": {
         "name": "E-mail de test",
@@ -588,10 +609,14 @@
     },
     "variableText": {
       "actor": "Auteur de l'action",
+      "agent": "Nom de l'agent",
+      "person": "Qui décide maintenant",
       "ref": "Numéro du ticket",
-      "title": "Titre du ticket",
+      "title": "Titre du ticket ou de la demande",
       "from": "État précédent",
       "to": "Nouvel état",
+      "comment": "Texte du commentaire",
+      "due": "Échéance, par exemple « Échéance : 30 déc. »",
       "document": "Titre du document",
       "inviter": "Auteur de l'invitation",
       "project": "Nom du projet",
@@ -623,5 +648,30 @@
     "scopes": "Scopes",
     "scopesHint": "Séparés par des espaces. openid est obligatoire ; profile et email renseignent le nom et l'adresse.",
     "oidcRedirectUriHint": "Enregistrez-la comme URI de redirection sur le client de votre fournisseur d'identité. Le fournisseur refuse la connexion si elle ne correspond pas exactement."
+  },
+  "problems": {
+    "intro": "Chaque correction nomme une variable d'environnement. Avec Helm, changez la valeur correspondante sous secrets dans votre fichier de valeurs.",
+    "noneTitle": "Aucun problème",
+    "noneDescription": "Aucun des secrets vérifiés par cette page ne contient une valeur publiée dans les exemples.",
+    "howToFix": "Comment corriger",
+    "severity": {
+      "critical": "Critique",
+      "warning": "Avertissement"
+    },
+    "exampleAuthSecret": {
+      "title": "Le secret d'authentification est celui de l'exemple publié",
+      "risk": "<code>BETTER_AUTH_SECRET</code> contient une valeur des fichiers d'exemple, que tout le monde peut lire. Quiconque atteint l'api peut signer avec elle une session pour n'importe quel compte, y compris celui du propriétaire de l'instance.",
+      "fix": "Donnez à <code>BETTER_AUTH_SECRET</code> une nouvelle valeur issue de <code>openssl rand -base64 32</code>, redémarrez l'api, puis exécutez <code>DELETE FROM jwks;</code> dans la base de données : le secret chiffre aussi la clé qui signe les jetons MCP. Tout le monde est déconnecté, les liens déjà envoyés par e-mail ne fonctionnent plus et les clients MCP se reconnectent. Un nouveau secret ne révoque ni les clés d'API ni les connexions MCP : si l'instance était accessible avec le secret d'exemple, cherchez dans les tables <code>apikey</code> et <code>oauth_refresh_token</code> celles que personne n'a créées."
+    },
+    "exampleDatabasePassword": {
+      "title": "Le mot de passe de la base de données est celui de l'exemple publié",
+      "risk": "Le mot de passe de <code>DATABASE_URL</code> est une valeur des fichiers d'exemple. Les fichiers compose et le chart gardent Postgres hors du réseau public, mais quiconque l'atteint dans ce réseau peut lire et modifier tous les enregistrements.",
+      "fix": "Générez un mot de passe avec <code>openssl rand -hex 32</code> et définissez-le d'abord dans Postgres : <code>ALTER USER itsaplan PASSWORD 'new-password';</code>, avec votre <code>POSTGRES_USER</code> (dans la stack compose, ouvrez psql avec <code>docker compose exec postgres psql -U itsaplan</code>). Mettez ensuite la même valeur dans <code>POSTGRES_PASSWORD</code>, et dans <code>DATABASE_URL</code> si vous la définissez vous-même, puis redémarrez la stack. Postgres garde le mot de passe avec lequel il a été créé : changer seulement la variable empêche l'api de se connecter."
+    },
+    "exampleStorageSecret": {
+      "title": "La clé secrète du stockage d'objets est celle de l'exemple publié",
+      "risk": "<code>S3_SECRET_ACCESS_KEY</code> contient une valeur des fichiers d'exemple. Les fichiers compose et le chart gardent RustFS hors du réseau public, mais quiconque l'atteint dans ce réseau peut lire, remplacer et supprimer toutes les pièces jointes.",
+      "fix": "Donnez à <code>S3_SECRET_ACCESS_KEY</code> une nouvelle valeur issue de <code>openssl rand -base64 32</code> et redémarrez la stack. Avec le RustFS fourni, cette même variable est son mot de passe root : les deux changent ensemble. Avec un stockage externe, créez d'abord une nouvelle clé dans ce stockage."
+    }
   }
 }

@@ -1,5 +1,5 @@
 import { AnswerStream } from './agui';
-import { isTransientEventError, type ChatMessage, type Client } from './client';
+import { isTransientEventError, waitForKeyLimit, type ChatMessage, type Client } from './client';
 import type { RunnerConfig } from './config';
 import { execute } from './execute';
 import { usableSession } from './presets';
@@ -75,6 +75,7 @@ export async function answer(
       systemPrompt: message.systemPrompt,
       sessionId: message.sessionId,
       env: {
+        ITSAPLAN_RUN_ID: `chat-${message.id}`,
         ITSAPLAN_TRIGGER: 'chat',
         ...(selection && {
           ITSAPLAN_SELECTION: JSON.stringify(
@@ -113,6 +114,7 @@ export async function answer(
   } catch (uploadError) {
     // The answer is its events, so the last batch gets one more try and is not skipped.
     if (!isTransientEventError(uploadError)) throw uploadError;
+    await waitForKeyLimit(uploadError);
     await stream.flush();
   }
   if (stop.signal.aborted) return;

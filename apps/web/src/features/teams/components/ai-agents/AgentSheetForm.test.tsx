@@ -462,16 +462,17 @@ describe('AgentSheetForm', () => {
 
   it('leaves a role someone else changed meanwhile when another field is saved', async () => {
     const requests: string[] = [];
+    const defaults = {
+      defaultAgentIds: [4],
+      defaultAgentRoles: [{ agentId: 4, roleId: 7 }],
+    };
     serve({
       '/teams': [{ id: 1, name: 'Team', role: 'owner' }],
       '/roles/options': [
         { id: 7, name: 'Read only' },
         { id: 8, name: 'Triage only' },
       ],
-      '/project-defaults': {
-        defaultAgentIds: [4],
-        defaultAgentRoles: [{ agentId: 4, roleId: 7 }],
-      },
+      '/project-defaults': defaults,
       '/ai-agents/4': { ...agent(true), kind: 'external' },
     });
     const served = globalThis.fetch;
@@ -486,14 +487,11 @@ describe('AgentSheetForm', () => {
     const client = await render({ ...agent(true), kind: 'external' });
     await openSection(teams.agents.projectsHint);
     await waitForText('Read only');
-    await act(async () =>
-      client.setQueryData(qk.teamProjectDefaults(1), {
-        defaultAgentIds: [4],
-        defaultAgentRoles: [{ agentId: 4, roleId: 8 }],
-      }),
+    defaults.defaultAgentRoles = [{ agentId: 4, roleId: 8 }];
+    await act(async () => client.invalidateQueries({ queryKey: qk.teamProjectDefaults(1) }));
+    await waitFor(
+      () => document.querySelector('#agent-new-projects-role')?.textContent === 'Triage only',
     );
-    // The query cache notifies the form on a later tick.
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
 
     await act(async () => (saveButton() as HTMLButtonElement).click());
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -545,7 +543,6 @@ describe('AgentSheetForm', () => {
 
     await render(null);
     await change('#agent-name', 'Bot');
-    await openSection(teams.agents.projectsHint);
     await waitFor(() => joinBox()?.disabled === false);
     await act(async () => joinBox()?.click());
     await waitFor(() => document.querySelector('#agent-new-projects-role') !== null);
@@ -569,6 +566,33 @@ describe('AgentSheetForm', () => {
     ]);
     assert.equal(writes.filter((one) => one.request.startsWith('POST ')).length, 1);
     assert.ok(document.body.textContent?.includes(apiKey));
+  });
+
+  it('shows the projects of a new agent, which starts in the only one of its team', async () => {
+    serve({
+      '/projects/options': [
+        { id: 1, key: 'MKT', ref: 'MKT', name: 'Marketing', mcpEnabled: false },
+      ],
+    });
+
+    await render(null);
+    await waitForText(teams.agents.worksIn);
+
+    assert.ok(document.body.textContent?.includes('Marketing'));
+  });
+
+  it('leaves the choice to the person when the team has several projects', async () => {
+    serve({
+      '/projects/options': [
+        { id: 1, key: 'MKT', ref: 'MKT', name: 'Marketing', mcpEnabled: false },
+        { id: 2, key: 'OPS', ref: 'OPS', name: 'Operations', mcpEnabled: false },
+      ],
+    });
+
+    await render(null);
+    await waitForText(teams.agents.noProjectsOn);
+
+    assert.ok(!document.body.textContent?.includes('Marketing'));
   });
 });
 

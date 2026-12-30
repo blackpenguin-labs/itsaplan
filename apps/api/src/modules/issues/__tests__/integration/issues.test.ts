@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
+import { db, issue } from '@repo/db';
+import { eq, sql } from 'drizzle-orm';
 import { apiKeyApi, authedApi, type Api, createProject } from '#tests/helpers/app';
 import { signUpTestUser } from '#tests/helpers/auth';
 import { resetDb } from '#tests/helpers/db';
@@ -149,6 +151,22 @@ describe('issues', () => {
       expect(fits.status).toBe(201);
       const over = await createIssue(asOwner, columnId, { description: 'x'.repeat(50_001) });
       expect(over.status).toBe(400);
+    });
+
+    it('accepts each valid priority and rejects non-enum strings', async () => {
+      const { asOwner, columnId } = await setupProject();
+      for (const p of ['urgent', 'high', 'medium', 'low'] as const) {
+        const res = await createIssue(asOwner, columnId, { priority: p });
+        expect(res.status).toBe(201);
+        expect(res.data).toMatchObject({ priority: p });
+      }
+      for (const bad of ['Urgent', 'URGENT', 'critical', 'none', '']) {
+        const res = await createIssue(asOwner, columnId, { priority: bad as never });
+        expect(res.status).toBe(400);
+        expect(res.error!.value).toEqual({
+          error: `Property 'priority' should be one of: "urgent", "high", "medium", "low", null`,
+        } as never);
+      }
     });
 
     it('hands out an increasing per-project sequence number', async () => {
@@ -330,6 +348,50 @@ describe('issues', () => {
       expect(res.status).toBe(400);
     });
 
+    it('rejects an impossible dueDate such as February 30', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const res = await asOwner
+        .projects({ projectKey: 'MKT' })
+        .issues.post({ columnId, title: 'Dated', dueDate: '2027-02-30' });
+      expect(res.status).toBe(400);
+    });
+
+    it('rejects an impossible startDate such as November 31', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const res = await asOwner
+        .projects({ projectKey: 'MKT' })
+        .issues.post({ columnId, title: 'Dated', startDate: '2026-11-31' });
+      expect(res.status).toBe(400);
+    });
+
+    it('rejects an impossible dueDate on update', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const issue = (await createIssue(asOwner, columnId)).data!;
+      const res = await asOwner.issues({ issueId: issue.id }).patch({ dueDate: '2027-02-30' });
+      expect(res.status).toBe(400);
+    });
+
+    it('takes February 29 only in a leap year, and no year 0', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const statusOf = async (dueDate: string) =>
+        (await createIssue(asOwner, columnId, { dueDate })).status;
+      for (const day of ['2024-02-29', '2000-02-29']) expect(await statusOf(day)).toBe(201);
+      for (const day of ['2027-02-29', '1900-02-29', '0000-01-01'])
+        expect(await statusOf(day)).toBe(400);
+    });
+
+    it('rejects an impossible day in the due filters of both lists', async () => {
+      const { asOwner } = await setupProject();
+      const inProject = asOwner.projects({ projectKey: 'MKT' }).issues;
+      for (const query of [{ dueFrom: '2026-11-31' }, { dueTo: '2027-02-30' }]) {
+        const error = `${Object.keys(query)[0]} is not a valid YYYY-MM-DD date`;
+        for (const res of [await inProject.get({ query }), await asOwner.issues.get({ query })]) {
+          expect(res.status).toBe(400);
+          expect(res.error!.value).toEqual({ error } as never);
+        }
+      }
+    });
+
     it('rejects a due date before the start date on create', async () => {
       const { asOwner, columnId } = await setupProject();
       const res = await createIssue(asOwner, columnId, {
@@ -499,6 +561,18 @@ describe('issues', () => {
       expect(res.status).toBe(400);
     });
 
+    it('rejects an invalid priority and accepts the four canonical values', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const issue = (await createIssue(asOwner, columnId)).data!;
+      for (const bad of ['Urgent', 'URGENT', 'critical']) {
+        const res = await asOwner.issues({ issueId: issue.id }).patch({ priority: bad as never });
+        expect(res.status).toBe(400);
+      }
+      const ok = await asOwner.issues({ issueId: issue.id }).patch({ priority: 'medium' });
+      expect(ok.status).toBe(200);
+      expect(ok.data).toMatchObject({ priority: 'medium' });
+    });
+
     it('rejects a non-numeric issue id', async () => {
       const { asOwner } = await setupProject();
       const res = await asOwner
@@ -552,6 +626,18 @@ describe('issues', () => {
       expect(
         (await asOwner.issues({ issueId: issue.id }).patch({ estimateMinutes: -30 })).status,
       ).toBe(400);
+    });
+
+    it('takes estimates up to 100 points and 1,000 hours', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const points = 100;
+      const minutes = 1000 * 60;
+      const create = (estimate: { estimatePoints?: number; estimateMinutes?: number }) =>
+        createIssue(asOwner, columnId, estimate).then((res) => res.status);
+
+      expect(await create({ estimatePoints: points, estimateMinutes: minutes })).toBe(201);
+      expect(await create({ estimatePoints: points + 1 })).toBe(400);
+      expect(await create({ estimateMinutes: minutes + 1 })).toBe(400);
     });
 
     it('rejects a time estimate that is not a whole number of minutes', async () => {
@@ -1519,6 +1605,146 @@ describe('issues', () => {
       return client.projects({ projectKey }).issues.get({ query });
     }
 
+    it('pages a filtered array with startingAfter and returns an empty final page', async () => {
+      const { asOwner, columnId, columnIds } = await setupProject();
+      const first = (await createIssue(asOwner, columnId)).data!;
+      await createIssue(asOwner, columnIds[1]);
+      const last = (await createIssue(asOwner, columnId)).data!;
+      const query = { columnId, sort: 'position', limit: 1 };
+
+      const page1 = await list(asOwner, query);
+      expect(page1.status).toBe(200);
+      expect(page1.data!.map((i) => i.id)).toEqual([first.id]);
+      const fromZero = await list(asOwner, { ...query, startingAfter: 0 });
+      expect(fromZero.status).toBe(200);
+      expect(fromZero.data).toEqual(page1.data);
+      const page2 = await list(asOwner, { ...query, startingAfter: page1.data![0].id });
+      expect(page2.status).toBe(200);
+      expect(page2.data!.map((i) => i.id)).toEqual([last.id]);
+      const end = await list(asOwner, { ...query, startingAfter: page2.data![0].id });
+      expect(end.status).toBe(200);
+      expect(end.data).toEqual([]);
+    });
+
+    it('rejects invalid startingAfter ids', async () => {
+      const { asOwner } = await setupProject();
+      for (const startingAfter of ['abc', '', 'null', -1, 1.5, 2_147_483_648]) {
+        expect((await list(asOwner, { startingAfter })).status).toBe(400);
+      }
+    });
+
+    it('rejects missing or ineligible startingAfter anchors with the same error', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const filtered = (await createIssue(asOwner, columnId)).data!;
+      const archived = (await createIssue(asOwner, columnId)).data!;
+      const deleted = (await createIssue(asOwner, columnId)).data!;
+      expect((await asOwner.issues({ issueId: archived.id }).archive.post()).status).toBe(200);
+      expect((await asOwner.issues({ issueId: deleted.id }).delete()).status).toBe(204);
+      const outsider = authedApi((await signUpTestUser()).cookie);
+      await createProject(outsider, { key: 'OPS', name: 'Operations' });
+      const ops = outsider.projects({ projectKey: 'OPS' });
+      const foreign = (
+        await ops.issues.post({ columnId: (await ops.get()).data!.columns[0].id, title: 'Private' })
+      ).data!;
+      const label = (await asOwner.projects({ projectKey: 'MKT' }).labels.post({ name: 'keep' }))
+        .data!;
+      const queries: Record<string, string | number>[] = [
+        { startingAfter: 2_147_483_647 },
+        { startingAfter: deleted.id },
+        { startingAfter: foreign.id },
+        { startingAfter: archived.id },
+        { startingAfter: filtered.id, labelIds: String(label.id) },
+      ];
+      for (const query of queries) {
+        const res = await list(asOwner, query);
+        expect(res.status).toBe(400);
+        expect(res.error?.value).toEqual({ error: 'Invalid startingAfter issue ID' });
+      }
+    });
+
+    async function expectIssuePages(client: Api, query: Record<string, string>, ids: number[]) {
+      const pageQuery: Record<string, string | number> = { ...query, limit: 1 };
+      for (const id of ids) {
+        const res = await list(client, pageQuery);
+        expect(res.status).toBe(200);
+        expect(res.data!.map((i) => i.id)).toEqual([id]);
+        pageQuery.startingAfter = res.data![0].id;
+      }
+      const end = await list(client, pageQuery);
+      expect(end.status).toBe(200);
+      expect(end.data).toEqual([]);
+    }
+
+    it('keeps startingAfter in timestamp order down to PostgreSQL microseconds', async () => {
+      const { asOwner, columnId } = await setupProject();
+      // The API dates cannot set sub-millisecond times or force a tie.
+      const ids = [];
+      for (const micros of ['000003', '000002', '000001', '000003']) {
+        const { id } = (await createIssue(asOwner, columnId)).data!;
+        const time = sql`${`2026-03-05T00:00:00.${micros}Z`}::timestamptz`;
+        await db.update(issue).set({ createdAt: time, updatedAt: time }).where(eq(issue.id, id));
+        ids.push(id);
+      }
+      const [a, b, c, d] = ids;
+      await expectIssuePages(asOwner, {}, [d, a, b, c]);
+      await expectIssuePages(asOwner, { sort: 'updated' }, [c, b, a, d]);
+      await expectIssuePages(asOwner, { sort: 'created', dir: 'desc' }, [d, a, b, c]);
+    });
+
+    it('pages startingAfter through equal and null due dates and priority ranks in both directions', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const make = async (patch?: Record<string, unknown>) =>
+        (await createIssue(asOwner, columnId, patch)).data!.id;
+      const late = await make({ dueDate: '2026-03-10', priority: 'urgent' });
+      const unset = await make();
+      const early = await make({ dueDate: '2026-03-05', priority: 'low' });
+      const tie = await make({ dueDate: '2026-03-05', priority: 'low' });
+      const lastUnset = await make();
+      await expectIssuePages(asOwner, { sort: 'dueDate' }, [early, tie, late, unset, lastUnset]);
+      await expectIssuePages(asOwner, { sort: 'dueDate', dir: 'desc' }, [
+        late,
+        tie,
+        early,
+        lastUnset,
+        unset,
+      ]);
+      await expectIssuePages(asOwner, { sort: 'priority' }, [late, early, tie, unset, lastUnset]);
+      await expectIssuePages(asOwner, { sort: 'priority', dir: 'desc' }, [
+        tie,
+        early,
+        late,
+        lastUnset,
+        unset,
+      ]);
+    });
+
+    it('pages startingAfter beyond 500 tied rows with archived issues included', async () => {
+      const { asOwner, columnId } = await setupProject();
+      const projectId = (await asOwner.projects({ projectKey: 'MKT' }).get()).data!.project.id;
+      // A bulk insert gives every created_at the same value without 502 API writes.
+      await db.execute(sql`
+        insert into "issue" (project_id, sequence_number, column_id, title, archived_at)
+        select ${projectId}, n, ${columnId}, 'Tied', case when n % 2 = 0 then now() end
+        from generate_series(1, 502) n
+      `);
+      const filters = { sort: 'created', includeArchived: 'true' };
+      const defaultPage = await list(asOwner, filters);
+      expect(defaultPage.status).toBe(200);
+      expect(defaultPage.data).toHaveLength(50);
+      const query = { ...filters, limit: 501 };
+      const first = await list(asOwner, query);
+      expect(first.status).toBe(200);
+      expect(first.data).toHaveLength(500);
+      expect(first.data![499].archived).toBe(true);
+      const next = await list(asOwner, { ...query, startingAfter: first.data![499].id });
+      expect(next.status).toBe(200);
+      expect(next.data).toHaveLength(2);
+      const rows = [...first.data!, ...next.data!];
+      const ids = rows.map((i) => i.id);
+      expect(ids).toEqual([...new Set(ids)].sort((a, b) => a - b));
+      expect(rows.filter((i) => i.archived)).toHaveLength(251);
+    });
+
     it('lists active issues by default and excludes archived', async () => {
       const { asOwner, columnId } = await setupProject();
       const active = (await createIssue(asOwner, columnId, { title: 'Active' })).data!;
@@ -1667,9 +1893,20 @@ describe('issues', () => {
         typeId: 0,
         initiativeId: 0,
         priority: '',
+        dueFrom: '',
+        dueTo: '',
       });
       expect(res.status).toBe(200);
       expect(res.data!.map((i) => i.id)).toContain(one.id);
+    });
+
+    it('refuses an unknown priority filter and names the known ones', async () => {
+      const { asOwner } = await setupProject();
+      const res = await list(asOwner, { priority: 'Urgent' as never });
+      expect(res.status).toBe(400);
+      expect(res.error!.value).toEqual({
+        error: "Expected string to match '^(urgent|high|medium|low)?$'",
+      } as never);
     });
 
     it('returns the dates, with completedAt set once the issue is completed', async () => {

@@ -169,10 +169,8 @@
     "default": "Default",
     "defaultUndeletable": "The default role cannot be deleted",
     "columns": {
-      "role": "Role",
-      "permissions": "Permissions"
+      "role": "Role"
     },
-    "edit": "Edit role",
     "delete": "Delete role",
     "deleteTitle": "Delete role \"{name}\"",
     "deleteDescription": "This cannot be undone."
@@ -219,21 +217,23 @@
     "embedSitesHint": "Only these sites can embed documents, issues and views shared by public link. With none listed, no site can. Enter each as https://example.com, separated by commas.",
     "embedSitesInvalid": "Enter each site as https://example.com, without a path.",
     "embedSaved": "Trusted sites saved. They apply within a minute.",
-    "traceRetention": "Keep run traces",
-    "traceRetentionHint": "A trace records the model and tool calls of one agent run. After this time it is deleted, and usage dashboards stop counting the run.",
+    "traceRetention": "Keep session traces",
+    "traceRetentionHint": "A trace records the model and tool calls of one agent session. After this time it is deleted, and usage dashboards stop counting the session.",
     "traceDays": "{days, plural, one {# day} other {# days}}",
     "traceForever": "Forever",
-    "maxRunTime": "Run time limit",
-    "maxRunTimeHint": "A run that takes longer is stopped and saved as failed. An agent's own limit can only be shorter. Chats have no limit.",
+    "maxRunTime": "Session time limit",
+    "maxRunTimeHint": "A session that takes longer is stopped and saved as failed. An agent's own limit can only be shorter. Chats have no limit.",
+    "modelWait": "Model wait per run (seconds)",
+    "modelWaitHint": "Only for OpenAI-compatible credentials with first-token waiting enabled. All calls in a run share this extra time for network delays, queueing and prompt processing. At 0, waiting counts toward the run time limit.",
     "runMinutes": "{minutes, plural, one {# minute} other {# minutes}}",
     "runSeconds": "{seconds} s",
-    "concurrentRuns": "Runs at once",
-    "concurrentRunsHint": "How many agent runs work at once on this instance. The rest wait in the queue. Chats and external agents don't count. 0 sets no limit.",
+    "concurrentRuns": "Sessions at once",
+    "concurrentRunsHint": "How many agent sessions work at once on this instance. The rest wait in the queue. Chats and external agents don't count. 0 sets no limit.",
     "concurrentRunsInvalid": "Enter a whole number from 0 to {max}.",
     "answerLimit": "Answer length limit",
     "answerLimitHint": "How many characters of an agent's answer are saved. The rest is cut off. Chats show the whole answer, but external agents get back only the saved part as history. 0 sets no limit.",
     "answerLimitInvalid": "Enter a whole number from 0 to {max, number}.",
-    "answerLimitNone": "No limit. Long answers are saved whole and can make agent run lists slow to load."
+    "answerLimitNone": "No limit. Long answers are saved whole and can make agent session lists slow to load."
   },
   "authentication": {
     "saved": "Authentication settings saved",
@@ -331,7 +331,7 @@
     "webhookLeaseNote": "Set a lease longer than the timeout. Leases are in seconds, timeouts in milliseconds.",
     "webhookTimeoutNote": "Set a timeout shorter than the lease. Leases are in seconds, timeouts in milliseconds.",
     "agentLeaseNote": "Set a lease longer than the timeout under Agents with an endpoint URL. Leases are in seconds, timeouts in milliseconds.",
-    "invocationTimeoutNote": "Set a timeout shorter than the leases under Agent runs and Agent chat. Leases are in seconds, timeouts in milliseconds.",
+    "invocationTimeoutNote": "Set a timeout shorter than the leases under Agent sessions and Agent chat. Leases are in seconds, timeouts in milliseconds.",
     "webhooks": {
       "title": "Webhooks",
       "description": "How deliveries are sent and retried, when a failing webhook is turned off, and how long the log is kept.",
@@ -369,14 +369,14 @@
       "pollIntervalMsHint": "How often queued imports are started."
     },
     "agentRuns": {
-      "title": "Agent runs",
-      "description": "How queued and scheduled agent runs start and retry.",
+      "title": "Agent sessions",
+      "description": "How queued and scheduled agent sessions start and retry.",
       "pollIntervalMs": "Check interval (ms)",
-      "pollIntervalMsHint": "How often runs are taken from the queue and due schedules are queued.",
+      "pollIntervalMsHint": "How often sessions are taken from the queue and due schedules are queued.",
       "maxAttempts": "Max attempts",
-      "maxAttemptsHint": "How many times a run is started before it is saved as failed.",
+      "maxAttemptsHint": "How many times a session is started before it is saved as failed.",
       "leaseSeconds": "Lease (sec)",
-      "leaseSecondsHint": "An interrupted run starts again after this time. For internal agents this time is never shorter than Run time limit in General."
+      "leaseSecondsHint": "An interrupted session starts again after this time. For internal agents this time is never shorter than Session time limit in General."
     },
     "agentChat": {
       "title": "Agent chat",
@@ -404,11 +404,11 @@
     },
     "sweeps": {
       "title": "Archive and cleanup",
-      "description": "How often stale closed issues are archived, and old run traces and expired public links deleted.",
+      "description": "How often stale closed issues are archived, and old session traces and expired public links deleted.",
       "autoArchiveMinutes": "Archive interval (min)",
       "autoArchiveMinutesHint": "How often stale closed issues are archived in projects with Archive turned on.",
       "tracePruneMinutes": "Trace cleanup interval (min)",
-      "tracePruneMinutesHint": "How often run traces older than Keep run traces in General are deleted.",
+      "tracePruneMinutesHint": "How often session traces older than Keep session traces in General are deleted.",
       "shareExpiryMinutes": "Link cleanup interval (min)",
       "shareExpiryMinutesHint": "How often expired public links are deleted. A link stops opening when it expires, whatever this value is."
     },
@@ -460,8 +460,8 @@
     "timeout": "Timeout (s)",
     "optional": "Optional",
     "apiKey": "API key",
-    "teamNotifications": "Team notifications",
-    "teamNotificationsHint": "Let teams deliver their notifications through this provider instead of configuring one of their own. Each team still chooses whether to use it.",
+    "workspaceNotifications": "Workspace notifications",
+    "workspaceNotificationsHint": "Let workspaces send their notifications through this provider. Each workspace can still use its own.",
     "test": "Send test email",
     "testing": "Sending…",
     "testHint": "Send a real message with the current settings without saving them.",
@@ -556,6 +556,9 @@
       "mentioned": {
         "name": "Mentioned on an issue"
       },
+      "commentMentioned": {
+        "name": "Mentioned in a comment"
+      },
       "commented": {
         "name": "New comment"
       },
@@ -566,10 +569,28 @@
         "name": "Reaction to a comment"
       },
       "documentMentioned": {
-        "name": "Mentioned in a document"
+        "name": "Mentioned on a page"
       },
       "documentCommentMentioned": {
-        "name": "Mentioned in a document comment"
+        "name": "Mentioned in a page comment"
+      },
+      "approvalReceived": {
+        "name": "Agent needs an approval"
+      },
+      "approvalAssigned": {
+        "name": "Agent request passed to you"
+      },
+      "approvalApproved": {
+        "name": "Agent request approved"
+      },
+      "approvalRejected": {
+        "name": "Agent request rejected"
+      },
+      "approvalCanceled": {
+        "name": "Agent request no longer needed"
+      },
+      "approvalPassedOn": {
+        "name": "Agent request passed to another person"
       },
       "test": {
         "name": "Test email",
@@ -588,10 +609,14 @@
     },
     "variableText": {
       "actor": "Who did it",
+      "agent": "Agent name",
+      "person": "Who decides now",
       "ref": "Issue number",
-      "title": "Issue title",
+      "title": "Title of the issue or the request",
       "from": "Previous status",
       "to": "New status",
+      "comment": "Comment text",
+      "due": "Due date, such as \"Due Dec 30\"",
       "document": "Document title",
       "inviter": "Who sent the invitation",
       "project": "Project name",
@@ -623,5 +648,30 @@
     "scopes": "Scopes",
     "scopesHint": "Separated by spaces. openid is required; profile and email fill in the name and address.",
     "oidcRedirectUriHint": "Register this as a redirect URI on the client at your identity provider. The provider refuses the sign-in if it does not match exactly."
+  },
+  "problems": {
+    "intro": "Each fix names an environment variable. On Helm, set the matching value under secrets in your values file.",
+    "noneTitle": "No problems found",
+    "noneDescription": "None of the secrets this page checks holds a value the examples publish.",
+    "howToFix": "How to fix",
+    "severity": {
+      "critical": "Critical",
+      "warning": "Warning"
+    },
+    "exampleAuthSecret": {
+      "title": "The authentication secret is the published example",
+      "risk": "<code>BETTER_AUTH_SECRET</code> holds a value from the example files, which anyone can read. Whoever reaches the api can sign a session for any account with it, the instance owner's included.",
+      "fix": "Set <code>BETTER_AUTH_SECRET</code> to a new value from <code>openssl rand -base64 32</code>, restart the api, then run <code>DELETE FROM jwks;</code> in the database: the secret also encrypts the key that signs MCP tokens. Everyone is signed out, email links already sent stop working, and MCP clients connect again. A new secret does not revoke API keys or MCP connections: if the instance was reachable with the example secret, check the <code>apikey</code> and <code>oauth_refresh_token</code> tables for ones nobody made."
+    },
+    "exampleDatabasePassword": {
+      "title": "The database password is the published example",
+      "risk": "The password in <code>DATABASE_URL</code> is a value from the example files. The compose files and the chart keep Postgres off the public network, but whoever reaches it inside that network can read and change every record.",
+      "fix": "Make a password with <code>openssl rand -hex 32</code> and set it in Postgres first: <code>ALTER USER itsaplan PASSWORD 'new-password';</code>, with your <code>POSTGRES_USER</code> (in the compose stack, open psql with <code>docker compose exec postgres psql -U itsaplan</code>). Then set <code>POSTGRES_PASSWORD</code>, and <code>DATABASE_URL</code> where you set it yourself, to the same value and restart the stack. Postgres keeps the password it was created with, so a new value in the variable alone stops the api from connecting."
+    },
+    "exampleStorageSecret": {
+      "title": "The object store secret key is the published example",
+      "risk": "<code>S3_SECRET_ACCESS_KEY</code> holds a value from the example files. The compose files and the chart keep RustFS off the public network, but whoever reaches it inside that network can read, replace and delete every attachment.",
+      "fix": "Set <code>S3_SECRET_ACCESS_KEY</code> to a new value from <code>openssl rand -base64 32</code> and restart the stack. With the bundled RustFS the same variable is its root password, so both change together. With an external store, create a new key in that store first."
+    }
   }
 }

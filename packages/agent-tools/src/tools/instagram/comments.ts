@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { CustomToolEntry } from '../../types';
-import { creds, igRequest } from './client';
+import { creds, igId, igRequest, graphFields } from './client';
 
 const DEFAULT_COMMENT_FIELDS = 'id,text,username,timestamp,like_count,hidden';
 
@@ -12,9 +12,8 @@ export const instagramListComments: CustomToolEntry = {
   label: 'Instagram List Comments',
   description: 'List top-level comments on a media object, with pagination cursors.',
   inputSchema: z.object({
-    mediaId: z.string().describe('The IG media id.'),
-    fields: z
-      .string()
+    mediaId: igId('mediaId').describe('The IG media id.'),
+    fields: graphFields()
       .optional()
       .describe(`Comma-separated comment fields. Defaults to ${DEFAULT_COMMENT_FIELDS}.`),
     limit: z.number().optional().describe('Max comments per page (default 25).'),
@@ -33,13 +32,14 @@ export const instagramListComments: CustomToolEntry = {
 // Posts a top-level comment on a media object.
 export const instagramCreateComment: CustomToolEntry = {
   key: 'instagram_create_comment',
+  effect: 'send',
   group: 'Comments',
   scopes: ['instagram_basic', 'instagram_manage_comments'],
   label: 'Instagram Create Comment',
   description:
     "Post a top-level comment on a media object (the connected account's own or another public post).",
   inputSchema: z.object({
-    mediaId: z.string().describe('The IG media id to comment on.'),
+    mediaId: igId('mediaId').describe('The IG media id to comment on.'),
     message: z.string().min(1).describe('The comment text.'),
   }),
   execute: async (credential, input) => {
@@ -58,9 +58,8 @@ export const instagramGetComment: CustomToolEntry = {
   label: 'Instagram Get Comment',
   description: 'Read a single comment by its id.',
   inputSchema: z.object({
-    commentId: z.string().describe('The IG comment id.'),
-    fields: z
-      .string()
+    commentId: igId('commentId').describe('The IG comment id.'),
+    fields: graphFields()
       .optional()
       .describe(`Comma-separated fields. Defaults to ${DEFAULT_COMMENT_FIELDS},parent_id.`),
   }),
@@ -80,9 +79,8 @@ export const instagramListCommentReplies: CustomToolEntry = {
   label: 'Instagram List Comment Replies',
   description: 'List the replies to a comment.',
   inputSchema: z.object({
-    commentId: z.string().describe('The parent IG comment id.'),
-    fields: z
-      .string()
+    commentId: igId('commentId').describe('The parent IG comment id.'),
+    fields: graphFields()
       .optional()
       .describe(`Comma-separated comment fields. Defaults to ${DEFAULT_COMMENT_FIELDS}.`),
     limit: z.number().optional().describe('Max replies per page (default 25).'),
@@ -101,12 +99,13 @@ export const instagramListCommentReplies: CustomToolEntry = {
 // Replies to a comment.
 export const instagramReplyToComment: CustomToolEntry = {
   key: 'instagram_reply_to_comment',
+  effect: 'send',
   group: 'Comments',
   scopes: ['instagram_basic', 'instagram_manage_comments'],
   label: 'Instagram Reply To Comment',
   description: 'Post a reply to an existing comment.',
   inputSchema: z.object({
-    commentId: z.string().describe('The IG comment id to reply to.'),
+    commentId: igId('commentId').describe('The IG comment id to reply to.'),
     message: z.string().min(1).describe('The reply text.'),
   }),
   execute: async (credential, input) => {
@@ -120,12 +119,13 @@ export const instagramReplyToComment: CustomToolEntry = {
 // Hides or unhides a comment on the account's own media.
 export const instagramHideComment: CustomToolEntry = {
   key: 'instagram_hide_comment',
+  effect: 'write',
   group: 'Comments',
   scopes: ['instagram_basic', 'instagram_manage_comments'],
   label: 'Instagram Hide Comment',
   description: "Hide or unhide a comment on one of the connected account's own media.",
   inputSchema: z.object({
-    commentId: z.string().describe('The IG comment id.'),
+    commentId: igId('commentId').describe('The IG comment id.'),
     hide: z.boolean().describe('true to hide the comment, false to unhide it.'),
   }),
   execute: async (credential, input) => {
@@ -139,13 +139,14 @@ export const instagramHideComment: CustomToolEntry = {
 // Deletes a comment on the account's own media.
 export const instagramDeleteComment: CustomToolEntry = {
   key: 'instagram_delete_comment',
+  effect: 'delete',
   group: 'Comments',
   scopes: ['instagram_basic', 'instagram_manage_comments'],
   label: 'Instagram Delete Comment',
   description:
     "Delete a comment on one of the connected account's own media. This cannot be undone.",
   inputSchema: z.object({
-    commentId: z.string().describe('The IG comment id to delete.'),
+    commentId: igId('commentId').describe('The IG comment id to delete.'),
   }),
   execute: async (credential, input) => {
     const { token } = creds(credential);

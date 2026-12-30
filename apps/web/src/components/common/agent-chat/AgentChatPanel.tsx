@@ -167,6 +167,7 @@ export function AgentChatPanel({
             ))
           ) : (
             <AgentChatTranscript
+              onSend={runnerOffline || chatDisabled ? undefined : onSend}
               agentName={agent.name}
               agentImage={agent.image}
               messages={messages}

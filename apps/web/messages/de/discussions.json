@@ -11,7 +11,8 @@
   },
   "empty": {
     "title": "Noch keine Diskussionen",
-    "description": "Hier erscheinen Kommentare zu Issues, Docs-Seiten und Initiativen, denen Sie folgen."
+    "description": "Kommentare zu Vorgängen, Docs-Seiten und Initiativen, denen Sie folgen, sind hier als Chats gesammelt. Ein Chat erscheint mit dem ersten Kommentar.",
+    "settings": "Benachrichtigungseinstellungen"
   },
   "pick": {
     "title": "Wähle eine Diskussion",
@@ -51,7 +52,7 @@
     "reply": "Antworten",
     "edit": "Bearbeiten",
     "delete": "Löschen",
-    "deleteTitle": "Diese Nachricht löschen?",
+    "deleteTitle": "Nachricht löschen",
     "deleteText": "Der Kommentar und seine Antworten werden für alle gelöscht."
   },
   "composer": {
