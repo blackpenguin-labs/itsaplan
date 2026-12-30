@@ -58,6 +58,7 @@ function fakeGitHub() {
     wrongHookId: false,
     beforeHookCreate: async () => {},
     beforeHookRead: async () => {},
+    patchHookResponse: async (_id: number): Promise<Response | undefined> => undefined,
     beforeRepositoryRead: async () => {},
   };
   const changes: string[] = [];
@@ -120,6 +121,8 @@ function fakeGitHub() {
         const hook = hooks[id - 1];
         if (hook?.repositoryId !== repo.id) return new Response(null, { status: 404 });
         if (request.method === 'PATCH') {
+          const response = await state.patchHookResponse(id);
+          if (response) return response;
           Object.assign(hook, await request.json());
           return Response.json({ id });
         }
@@ -697,6 +700,94 @@ describe('Team GitHub App connections', () => {
     expect(fake.hooks).toHaveLength(3);
     expect((await s.migration.post({ ...s.request, apply: true })).status).toBe(409);
   });
+
+  it.each([200, 403])(
+    'discards a delayed PAT webhook response (%i) after migration',
+    async (status) => {
+      const s = await setupMigration();
+      const project = s.owner.projects({ projectKey: s.projectKey });
+      const columnId = (await project.get()).data!.columns[0]!.id;
+      const issue = (await project.issues.post({ columnId, title: 'Linked issue' })).data!;
+      expect(
+        (
+          await s.git.repositories({ repositoryId: s.repositoryId }).patch({
+            issueSync: 'two_way',
+            issueComments: true,
+          })
+        ).status,
+      ).toBe(200);
+      await db
+        .insert(gitIssueLink)
+        .values({ repositoryId: s.repositoryId, issueId: issue.id, number: 1 });
+      const [comment] = await db
+        .insert(issueActivity)
+        .values({ issueId: issue.id, kind: 'comment', body: 'Linked comment' })
+        .returning({ id: issueActivity.id });
+      await db.insert(gitCommentLink).values({
+        repositoryId: s.repositoryId,
+        activityId: comment!.id,
+        externalId: '1',
+      });
+      await db
+        .insert(gitRepositoryLabel)
+        .values({ repositoryId: s.repositoryId, externalName: 'bug' });
+
+      const [repository] = await db
+        .select({ webhookId: gitManagedRepository.webhookExternalId })
+        .from(gitManagedRepository)
+        .where(eq(gitManagedRepository.id, s.repositoryId));
+      const patching = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      fake.state.patchHookResponse = async (id) => {
+        if (String(id) !== repository?.webhookId) return undefined;
+        patching.resolve();
+        await resume.promise;
+        return Response.json({ id: fake.hooks.length + 1 }, { status });
+      };
+      const rotatedPat = crypto.randomUUID();
+      fake.patAccounts.set(rotatedPat, 'example');
+      const rotation = s.connections.post({
+        provider: 'github',
+        baseUrl: fake.origin,
+        token: rotatedPat,
+      });
+      const snapshot = async () => ({
+        repositories: await db.select().from(gitManagedRepository).orderBy(gitManagedRepository.id),
+        issues: await db.select().from(gitIssueLink),
+        comments: await db.select().from(gitCommentLink),
+        labels: await db.select().from(gitRepositoryLabel),
+      });
+      try {
+        await patching.promise;
+        const before = await snapshot();
+        const settings = await db.select().from(projectSetting).orderBy(projectSetting.projectId);
+        const applied = await s.migration.post({ ...s.request, apply: true });
+        expect(applied.status).toBe(200);
+        expect(applied.data?.connectionId).toBe(s.connectionId);
+        const expected = {
+          ...before,
+          repositories: before.repositories.map((repo) =>
+            repo.id === s.archivedId
+              ? { ...repo, connectionId: applied.data!.retainedPatConnectionId! }
+              : repo,
+          ),
+        };
+        expect(await snapshot()).toEqual(expected);
+        resume.resolve();
+        expect((await rotation).status).toBe(201);
+        expect(await snapshot()).toEqual(expected);
+        const currentSettings = await db
+          .select()
+          .from(projectSetting)
+          .orderBy(projectSetting.projectId);
+        expect(Bun.deepEquals(currentSettings, settings)).toBe(true);
+        expect(fake.hooks).toHaveLength(2);
+      } finally {
+        resume.resolve();
+        await rotation;
+      }
+    },
+  );
 
   it('rejects a PAT attachment whose connection migrates during the provider request', async () => {
     const s = await setupMigration();

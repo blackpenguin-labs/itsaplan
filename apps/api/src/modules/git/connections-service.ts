@@ -528,7 +528,7 @@ export async function connectGitProvider(
   const connectionId = rows[0]?.id;
   if (!connectionId) throw new HttpError(500, 'Provider connection was not stored');
   for (const row of rows) {
-    await reconcileConnectionWebhooks(row.id, connectionInput);
+    await reconcileConnectionWebhooks(row.id, credentials);
   }
   const connections = await listTeamGitProviderConnections(teamId);
   const connection = connections.find((item) => item.id === connectionId);
@@ -538,7 +538,7 @@ export async function connectGitProvider(
 
 async function reconcileConnectionWebhooks(
   connectionId: number,
-  input: ProviderConnectionInput,
+  credentials: StoredCredentials,
 ): Promise<void> {
   const repositories = await db
     .select()
@@ -551,15 +551,17 @@ async function reconcileConnectionWebhooks(
       settings = await getOrCreateGitSettings(repository.projectId);
       settingsByProject.set(repository.projectId, settings);
     }
-    await reconcileRepositoryWebhook(input, repository, settings);
+    await reconcileRepositoryWebhook(credentials, repository, settings);
   }
 }
 
 async function reconcileRepositoryWebhook(
-  input: ProviderConnectionInput,
+  credentials: StoredCredentials,
   repository: typeof gitManagedRepository.$inferSelect,
   settings: GitSettings,
 ): Promise<void> {
+  const input = secretOf(credentials);
+  let fields: Partial<typeof gitManagedRepository.$inferInsert>;
   try {
     const webhookExternalId = await installProviderWebhook(
       input,
@@ -574,20 +576,36 @@ async function reconcileRepositoryWebhook(
       repository.webhookExternalId,
       repository.issueSync !== 'off',
     );
-    await db
-      .update(gitManagedRepository)
-      .set({ webhookExternalId, status: 'connected', lastError: null, updatedAt: new Date() })
-      .where(eq(gitManagedRepository.id, repository.id));
+    fields = { webhookExternalId, status: 'connected', lastError: null };
   } catch (error) {
-    await db
-      .update(gitManagedRepository)
-      .set({
-        status: 'error',
-        lastError: error instanceof Error ? error.message : 'Webhook update failed',
-        updatedAt: new Date(),
-      })
-      .where(eq(gitManagedRepository.id, repository.id));
+    fields = {
+      status: 'error',
+      lastError: error instanceof Error ? error.message : 'Webhook update failed',
+    };
   }
+  await db.transaction(async (tx) => {
+    // Rotation and migration both replace the IV. Hold the credential version through the write.
+    const [current] = await tx
+      .select({ id: gitProviderConnection.id })
+      .from(gitProviderConnection)
+      .where(
+        and(
+          eq(gitProviderConnection.id, repository.connectionId),
+          eq(gitProviderConnection.iv, credentials.iv),
+        ),
+      )
+      .for('share');
+    if (!current) return;
+    await tx
+      .update(gitManagedRepository)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(
+        and(
+          eq(gitManagedRepository.id, repository.id),
+          eq(gitManagedRepository.connectionId, current.id),
+        ),
+      );
+  });
 }
 
 export async function listAvailableRepositories(
@@ -802,7 +820,7 @@ export async function reconcileManagedWebhooks(
 ): Promise<void> {
   const connections = await listGitProviderConnections(projectId);
   for (const item of connections) {
-    const input = await connectionSecret(item.id, projectId);
+    const credentials = await teamConnection(item.id, await projectTeamId(projectId));
     const repositories = await db
       .select()
       .from(gitManagedRepository)
@@ -813,7 +831,7 @@ export async function reconcileManagedWebhooks(
         ),
       );
     for (const repository of repositories) {
-      await reconcileRepositoryWebhook(input, repository, settings);
+      await reconcileRepositoryWebhook(credentials, repository, settings);
     }
   }
 }
@@ -945,7 +963,7 @@ export async function updateManagedRepository(
   }
   // The webhook carries issue events only while the sync is on.
   if (updated && issuesOn(updated.issueSync) !== issuesOn(row.repository.issueSync)) {
-    const connection = await connectionSecret(updated.connectionId, projectId);
+    const connection = await teamConnection(updated.connectionId, await projectTeamId(projectId));
     await reconcileRepositoryWebhook(connection, updated, await getOrCreateGitSettings(projectId));
   }
   const [current] = await db
