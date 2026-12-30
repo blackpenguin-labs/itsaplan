@@ -1,10 +1,10 @@
 import { generateKeyPairSync, randomInt, verify } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, setSystemTime, spyOn } from 'bun:test';
 import { encryptSecret } from '@repo/crypto';
+import * as net from '#shared/net';
 import { evictInstallationToken, installationToken } from '../../github-app';
 
 describe('GitHub installation tokens', () => {
-  const environment = process.env.NODE_ENV;
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const app = {
     appId: crypto.randomUUID(),
@@ -12,46 +12,43 @@ describe('GitHub installation tokens', () => {
     ...encryptSecret(privateKey.export({ format: 'pem', type: 'pkcs1' }).toString()),
   };
   const now = Date.now();
+  let origin: string;
   let requests: string[];
   let permission: string | undefined;
   let expiresAt: number;
-  let server: ReturnType<typeof Bun.serve>;
+  let transport: ReturnType<typeof spyOn<typeof net, 'pinnedFetch'>>;
 
   beforeEach(() => {
-    process.env.NODE_ENV = 'development';
     setSystemTime(now);
+    origin = `https://${crypto.randomUUID()}.example.com`;
     permission = 'write';
     expiresAt = now + 3_600_000;
     requests = [];
-    server = Bun.serve({
-      hostname: 'localhost',
-      port: 0,
-      fetch(request) {
-        if (
-          request.method !== 'POST' ||
-          new URL(request.url).pathname !== `/app/installations/${app.installationId}/access_tokens`
-        )
-          return new Response(null, { status: 404 });
-        requests.push(request.headers.get('authorization') ?? '');
-        return Response.json(
-          {
-            token: crypto.randomUUID(),
-            expires_at: new Date(expiresAt).toISOString(),
-            permissions: { repository_hooks: permission },
-          },
-          { status: 201 },
-        );
-      },
+    transport = spyOn(net, 'pinnedFetch').mockImplementation(async (url, init) => {
+      if (
+        init?.method !== 'POST' ||
+        url !== `${origin}/app/installations/${app.installationId}/access_tokens`
+      ) {
+        return new Response(null, { status: 404 });
+      }
+      requests.push(new Headers(init.headers).get('authorization') ?? '');
+      return Response.json(
+        {
+          token: crypto.randomUUID(),
+          expires_at: new Date(expiresAt).toISOString(),
+          permissions: { repository_hooks: permission },
+        },
+        { status: 201 },
+      );
     });
   });
   afterEach(() => {
-    server.stop(true);
+    transport.mockRestore();
     setSystemTime();
-    process.env.NODE_ENV = environment;
   });
 
   it('signs the app claims with RS256 and shares a refresh one minute before expiry', async () => {
-    const get = () => installationToken(server.url.origin, app);
+    const get = () => installationToken(origin, app);
     const [first, second] = await Promise.all([get(), get()]);
     expect(first === second).toBe(true);
     expect(requests).toHaveLength(1);
@@ -74,13 +71,13 @@ describe('GitHub installation tokens', () => {
     expiresAt += 3_540_000;
     const [third, fourth] = await Promise.all([get(), get()]);
     expect(third === fourth && third !== first).toBe(true);
-    evictInstallationToken(server.url.origin, app, first);
+    evictInstallationToken(origin, app, first);
     expect((await get()) === third).toBe(true);
     expect(requests).toHaveLength(2);
   });
 
   it('rejects expired tokens and missing hook grants', async () => {
-    const get = () => installationToken(server.url.origin, app);
+    const get = () => installationToken(origin, app);
     expiresAt = now;
     await expect(get()).rejects.toThrow('invalid installation token');
     expiresAt += 3_600_000;
@@ -90,7 +87,7 @@ describe('GitHub installation tokens', () => {
 
   it('refuses read-only hooks and retries a failed mint', async () => {
     permission = 'read';
-    const get = () => installationToken(server.url.origin, app);
+    const get = () => installationToken(origin, app);
     await expect(get()).rejects.toThrow('Webhooks');
     permission = 'write';
     await get();

@@ -27,6 +27,8 @@ function appJwt(app: GitHubApp): string {
 interface InstallationToken {
   token: string;
   refreshAt: number;
+  permissions: Record<string, string>;
+  repositorySelection?: string;
 }
 
 async function mintToken(api: string, app: GitHubApp): Promise<InstallationToken> {
@@ -53,7 +55,8 @@ async function mintToken(api: string, app: GitHubApp): Promise<InstallationToken
   const body: {
     token?: string;
     expires_at?: string;
-    permissions?: { repository_hooks?: string };
+    permissions?: Record<string, string>;
+    repository_selection?: string;
   } | null = await response.json().catch(() => null);
   const refreshAt = Date.parse(body?.expires_at ?? '') - 60_000;
   if (
@@ -68,7 +71,12 @@ async function mintToken(api: string, app: GitHubApp): Promise<InstallationToken
   if (body.permissions?.repository_hooks !== 'write') {
     throw new HttpError(400, 'Grant the GitHub App read and write access to repository Webhooks.');
   }
-  return { token: body.token, refreshAt };
+  return {
+    token: body.token,
+    refreshAt,
+    permissions: body.permissions,
+    repositorySelection: body.repository_selection,
+  };
 }
 
 interface TokenEntry {
@@ -93,12 +101,12 @@ export function evictInstallationToken(api: string, app: GitHubApp, token: strin
   tokens.delete(key);
 }
 
-export async function installationToken(api: string, app: GitHubApp): Promise<string> {
+async function cachedInstallationToken(api: string, app: GitHubApp): Promise<InstallationToken> {
   const key = cacheKey(api, app);
   const cached = tokens.get(key);
   if (cached) {
-    if (!cached.current) return (await cached.pending).token;
-    if (Date.now() < cached.current.refreshAt) return cached.current.token;
+    if (!cached.current) return cached.pending;
+    if (Date.now() < cached.current.refreshAt) return cached.current;
     clearTimeout(cached.timer);
   }
 
@@ -110,9 +118,38 @@ export async function installationToken(api: string, app: GitHubApp): Promise<st
   try {
     entry.current = await entry.pending;
     entry.timer = setTimeout(remove, entry.current.refreshAt - Date.now()).unref();
-    return entry.current.token;
+    return entry.current;
   } catch (error) {
     remove();
     throw error;
   }
+}
+
+export async function installationToken(api: string, app: GitHubApp): Promise<string> {
+  return (await cachedInstallationToken(api, app)).token;
+}
+
+export async function migrationInstallationToken(api: string, app: GitHubApp): Promise<string> {
+  const { token, permissions, repositorySelection } = await cachedInstallationToken(api, app);
+  if (repositorySelection !== 'selected') {
+    throw new HttpError(400, 'Install the GitHub App on selected repositories.');
+  }
+  const requiredPermissions = {
+    metadata: 'read',
+    contents: 'read',
+    actions: 'read',
+    issues: 'write',
+    pull_requests: 'write',
+    repository_hooks: 'write',
+  };
+  if (Object.entries(requiredPermissions).some(([name, access]) => permissions[name] !== access)) {
+    throw new HttpError(
+      400,
+      'Grant exactly read access for Metadata, Contents and Actions, and read and write access for Issues, Pull requests and Webhooks.',
+    );
+  }
+  if (Object.keys(permissions).some((name) => !Object.hasOwn(requiredPermissions, name))) {
+    throw new HttpError(400, 'Remove additional GitHub App permissions before migrating.');
+  }
+  return token;
 }

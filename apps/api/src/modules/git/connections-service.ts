@@ -4,6 +4,8 @@ import {
   gitProviderConnection,
   gitRepositoryLabel,
   project,
+  team,
+  type DbExecutor,
 } from '@repo/db';
 import { decryptSecret, encryptSecret, type EncryptedSecret } from '@repo/crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
@@ -483,38 +485,50 @@ export async function connectGitProvider(
   // A team can hold several connections of one account: the migration from
   // project-owned connections keeps each project's token. Saving the account
   // rotates all of them.
-  let rows = await db
-    .update(gitProviderConnection)
-    .set({ ...encrypted, githubAppId: credentials.githubAppId, updatedAt: new Date() })
-    .where(
-      and(
-        eq(gitProviderConnection.teamId, teamId),
-        eq(gitProviderConnection.provider, input.provider),
-        eq(gitProviderConnection.baseUrl, baseUrl),
-        installationId
-          ? eq(gitProviderConnection.githubInstallationId, installationId)
-          : and(
-              isNull(gitProviderConnection.githubInstallationId),
-              eq(gitProviderConnection.accountLogin, accountLogin),
-            ),
-        // A personal workspace has its owner's name, so a workspace's access token and its
-        // owner's API token are separate connections.
-        workspace
-          ? eq(gitProviderConnection.workspace, workspace)
-          : isNull(gitProviderConnection.workspace),
-      ),
-    )
-    .returning({ id: gitProviderConnection.id });
-  if (rows.length === 0) {
-    rows = await db
+  const save = async (executor: DbExecutor) => {
+    const rows = await executor
+      .update(gitProviderConnection)
+      .set({ ...encrypted, githubAppId: credentials.githubAppId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(gitProviderConnection.teamId, teamId),
+          eq(gitProviderConnection.provider, input.provider),
+          eq(gitProviderConnection.baseUrl, baseUrl),
+          installationId
+            ? eq(gitProviderConnection.githubInstallationId, installationId)
+            : and(
+                isNull(gitProviderConnection.githubInstallationId),
+                eq(gitProviderConnection.accountLogin, accountLogin),
+              ),
+          // A personal workspace has its owner's name, so a workspace's access token and its
+          // owner's API token are separate connections.
+          workspace
+            ? eq(gitProviderConnection.workspace, workspace)
+            : isNull(gitProviderConnection.workspace),
+        ),
+      )
+      .returning({ id: gitProviderConnection.id });
+    if (rows.length) return rows;
+    return executor
       .insert(gitProviderConnection)
       .values({ teamId, accountLogin, ...credentials })
       .returning({ id: gitProviderConnection.id });
-  }
+  };
+  const rows =
+    input.provider === 'github'
+      ? await db.transaction(async (tx) => {
+          await tx
+            .select({ id: team.id })
+            .from(team)
+            .where(eq(team.id, teamId))
+            .for('no key update');
+          return save(tx);
+        })
+      : await save(db);
   const connectionId = rows[0]?.id;
   if (!connectionId) throw new HttpError(500, 'Provider connection was not stored');
   for (const row of rows) {
-    await reconcileConnectionWebhooks(row.id, connectionInput);
+    await reconcileConnectionWebhooks(row.id, credentials);
   }
   const connections = await listTeamGitProviderConnections(teamId);
   const connection = connections.find((item) => item.id === connectionId);
@@ -524,7 +538,7 @@ export async function connectGitProvider(
 
 async function reconcileConnectionWebhooks(
   connectionId: number,
-  input: ProviderConnectionInput,
+  credentials: StoredCredentials,
 ): Promise<void> {
   const repositories = await db
     .select()
@@ -537,15 +551,17 @@ async function reconcileConnectionWebhooks(
       settings = await getOrCreateGitSettings(repository.projectId);
       settingsByProject.set(repository.projectId, settings);
     }
-    await reconcileRepositoryWebhook(input, repository, settings);
+    await reconcileRepositoryWebhook(credentials, repository, settings);
   }
 }
 
 async function reconcileRepositoryWebhook(
-  input: ProviderConnectionInput,
+  credentials: StoredCredentials,
   repository: typeof gitManagedRepository.$inferSelect,
   settings: GitSettings,
 ): Promise<void> {
+  const input = secretOf(credentials);
+  let fields: Partial<typeof gitManagedRepository.$inferInsert>;
   try {
     const webhookExternalId = await installProviderWebhook(
       input,
@@ -560,20 +576,36 @@ async function reconcileRepositoryWebhook(
       repository.webhookExternalId,
       repository.issueSync !== 'off',
     );
-    await db
-      .update(gitManagedRepository)
-      .set({ webhookExternalId, status: 'connected', lastError: null, updatedAt: new Date() })
-      .where(eq(gitManagedRepository.id, repository.id));
+    fields = { webhookExternalId, status: 'connected', lastError: null };
   } catch (error) {
-    await db
-      .update(gitManagedRepository)
-      .set({
-        status: 'error',
-        lastError: error instanceof Error ? error.message : 'Webhook update failed',
-        updatedAt: new Date(),
-      })
-      .where(eq(gitManagedRepository.id, repository.id));
+    fields = {
+      status: 'error',
+      lastError: error instanceof Error ? error.message : 'Webhook update failed',
+    };
   }
+  await db.transaction(async (tx) => {
+    // Rotation and migration both replace the IV. Hold the credential version through the write.
+    const [current] = await tx
+      .select({ id: gitProviderConnection.id })
+      .from(gitProviderConnection)
+      .where(
+        and(
+          eq(gitProviderConnection.id, repository.connectionId),
+          eq(gitProviderConnection.iv, credentials.iv),
+        ),
+      )
+      .for('share');
+    if (!current) return;
+    await tx
+      .update(gitManagedRepository)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(
+        and(
+          eq(gitManagedRepository.id, repository.id),
+          eq(gitManagedRepository.connectionId, current.id),
+        ),
+      );
+  });
 }
 
 export async function listAvailableRepositories(
@@ -658,7 +690,8 @@ export async function connectRepositories(
   const ids = [...new Set(externalIds.map((id) => id.trim()).filter(Boolean))];
   if (ids.length === 0) throw new HttpError(400, 'Select at least one repository');
   if (ids.length > 50) throw new HttpError(400, 'Select at most 50 repositories');
-  const connection = await connectionSecret(connectionId, projectId);
+  const teamId = await projectTeamId(projectId);
+  const connection = await teamConnectionSecret(connectionId, teamId);
   const existing = await db
     .select({ externalId: gitManagedRepository.externalId })
     .from(gitManagedRepository)
@@ -674,22 +707,39 @@ export async function connectRepositories(
   for (const externalId of ids) {
     if (existingIds.has(externalId)) continue;
     const repository = await getProviderRepository(connection, externalId);
-    const webhookExternalId = await installProviderWebhook(
-      connection,
-      repository,
-      settings.payloadUrl,
-      settings.secret,
-      null,
-      false,
-    );
-    await db.insert(gitManagedRepository).values({
-      projectId,
-      connectionId,
-      externalId: repository.externalId,
-      fullName: repository.fullName,
-      webUrl: repository.webUrl,
-      webhookExternalId,
-    });
+    const attach = async (executor: DbExecutor, input: ProviderConnectionInput) => {
+      const webhookExternalId = await installProviderWebhook(
+        input,
+        repository,
+        settings.payloadUrl,
+        settings.secret,
+        null,
+        false,
+      );
+      await executor.insert(gitManagedRepository).values({
+        projectId,
+        connectionId,
+        externalId: repository.externalId,
+        fullName: repository.fullName,
+        webUrl: repository.webUrl,
+        webhookExternalId,
+      });
+    };
+    if (connection.provider === 'github' && !connection.githubApp) {
+      // Block migration and deletion while installing the webhook, while allowing PAT rotation.
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(gitProviderConnection)
+          .where(eq(gitProviderConnection.id, connectionId))
+          .for('key share');
+        if (!row || row.teamId !== teamId || row.githubInstallationId)
+          throw new HttpError(409, 'The GitHub PAT connection changed. Reload the repositories.');
+        await attach(tx, secretOf(row));
+      });
+    } else {
+      await attach(db, connection);
+    }
   }
   return connectionDto(projectId, connectionId);
 }
@@ -770,7 +820,7 @@ export async function reconcileManagedWebhooks(
 ): Promise<void> {
   const connections = await listGitProviderConnections(projectId);
   for (const item of connections) {
-    const input = await connectionSecret(item.id, projectId);
+    const credentials = await teamConnection(item.id, await projectTeamId(projectId));
     const repositories = await db
       .select()
       .from(gitManagedRepository)
@@ -781,7 +831,7 @@ export async function reconcileManagedWebhooks(
         ),
       );
     for (const repository of repositories) {
-      await reconcileRepositoryWebhook(input, repository, settings);
+      await reconcileRepositoryWebhook(credentials, repository, settings);
     }
   }
 }
@@ -913,7 +963,7 @@ export async function updateManagedRepository(
   }
   // The webhook carries issue events only while the sync is on.
   if (updated && issuesOn(updated.issueSync) !== issuesOn(row.repository.issueSync)) {
-    const connection = await connectionSecret(updated.connectionId, projectId);
+    const connection = await teamConnection(updated.connectionId, await projectTeamId(projectId));
     await reconcileRepositoryWebhook(connection, updated, await getOrCreateGitSettings(projectId));
   }
   const [current] = await db

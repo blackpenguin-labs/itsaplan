@@ -215,6 +215,33 @@ export const createGitProviderConnectionBody = t.Object({
   ),
 });
 
+export const migrateGitHubConnectionBody = t.Composite([
+  t.Required(t.Pick(createGitProviderConnectionBody, ['appId', 'installationId', 'privateKey'])),
+  t.Object({
+    repositoryIds: t.Array(t.Integer({ minimum: 1 }), {
+      minItems: 1,
+      maxItems: 50,
+      uniqueItems: true,
+    }),
+    retainPatRepositoryIds: t.Array(t.Integer({ minimum: 1 }), { maxItems: 50, uniqueItems: true }),
+    apply: t.Boolean(),
+  }),
+]);
+
+const MigrationRepositoryResponse = t.Object({
+  id: t.Number(),
+  projectKey: t.String(),
+  fullName: t.String(),
+});
+
+export const GitHubConnectionMigrationResponse = t.Object({
+  applied: t.Boolean(),
+  connectionId: t.Number(),
+  retainedPatConnectionId: t.Nullable(t.Number()),
+  repositories: t.Array(MigrationRepositoryResponse),
+  retainedPatRepositories: t.Array(MigrationRepositoryResponse),
+});
+
 export const gitProviderConnectionParams = t.Object({
   projectKey: t.String(),
   connectionId: t.Numeric(),
