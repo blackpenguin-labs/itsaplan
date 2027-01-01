@@ -236,7 +236,12 @@ function repository(s: Setup) {
   });
 }
 
-async function deliver(s: Setup, event: string, payload: unknown) {
+async function deliver(
+  s: Setup,
+  event: string,
+  payload: unknown,
+  deliveryId = crypto.randomUUID(),
+) {
   const body = JSON.stringify(payload);
   const res = await app.handle(
     new Request(`http://localhost/webhooks/git/${s.webhookId}`, {
@@ -245,7 +250,7 @@ async function deliver(s: Setup, event: string, payload: unknown) {
         'content-type': 'application/json',
         'x-github-event': event,
         'x-hub-signature-256': `sha256=${createHmac('sha256', s.secret).update(body).digest('hex')}`,
-        'x-github-delivery': crypto.randomUUID(),
+        'x-github-delivery': deliveryId,
       },
       body,
     }),
@@ -292,6 +297,111 @@ describe('Repository issue sync', () => {
   afterEach(() => {
     fake.stop();
     process.env.NODE_ENV = environment.NODE_ENV;
+  });
+
+  it('links a draft PR to the mirrored GitHub issue named by its closing reference', async () => {
+    const s = await setup(fake);
+    await repository(s).patch({ issueSync: 'two_way' });
+    await deliver(s, 'issues', issueEvent('opened', opened));
+    const [mirrored] = await boardIssues(s.asOwner);
+    const readIssue = async () => (await s.asOwner.issues({ issueId: mirrored!.id }).get()).data!;
+    const draft = {
+      action: 'opened',
+      repository: { full_name: 'acme/site', default_branch: 'main' },
+      pull_request: {
+        number: opened.number + 1,
+        title: 'Handle startup errors',
+        html_url: `https://github.example/acme/site/pull/${opened.number + 1}`,
+        body: `Summary\r\n\r\nCloses #${opened.number}\r\n`,
+        draft: true,
+        state: 'open',
+        head: { ref: 'fix-startup' },
+        base: { ref: 'main' },
+      },
+    };
+
+    for (const payload of [
+      { ...draft, repository: { ...draft.repository, full_name: 'acme/other' } },
+      { ...draft, pull_request: { ...draft.pull_request, body: 'Closes #2147483648' } },
+      {
+        ...draft,
+        pull_request: { ...draft.pull_request, body: `Closes #${mirrored!.sequenceNumber}` },
+      },
+      {
+        ...draft,
+        pull_request: { ...draft.pull_request, body: `Closes acme/other#${opened.number}` },
+      },
+      {
+        ...draft,
+        pull_request: {
+          ...draft.pull_request,
+          body: `${draft.pull_request.body}Skip ${mirrored!.identifier}`,
+        },
+      },
+    ]) {
+      expect(await deliver(s, 'pull_request', payload)).toMatchObject({ handled: 'ignored' });
+    }
+    expect((await readIssue()).development).toEqual([]);
+
+    const deliveryId = crypto.randomUUID();
+    await deliver(s, 'pull_request', draft, deliveryId);
+    expect(await deliver(s, 'pull_request', draft, deliveryId)).toMatchObject({
+      handled: 'duplicate',
+    });
+    const readLink = async () => {
+      const { development } = await readIssue();
+      expect(development).toHaveLength(1);
+      return development[0]!;
+    };
+    const draftLink = await readLink();
+    expect(draftLink).toMatchObject({
+      repository: 'acme/site',
+      number: draft.pull_request.number,
+      url: draft.pull_request.html_url,
+      draft: true,
+      state: 'open',
+    });
+    const linkId = draftLink.id;
+    await deliver(s, 'pull_request', draft);
+    expect(await readLink()).toMatchObject({ id: linkId, draft: true });
+
+    const ready = {
+      ...draft,
+      action: 'ready_for_review',
+      pull_request: { ...draft.pull_request, draft: false },
+    };
+    await deliver(s, 'pull_request', ready);
+    expect(await readLink()).toMatchObject({ id: linkId, draft: false, state: 'open' });
+    await deliver(s, 'pull_request', {
+      ...ready,
+      action: 'closed',
+      pull_request: { ...ready.pull_request, state: 'closed', merged: true },
+    });
+    await deliver(s, 'pull_request', draft);
+    expect(await readLink()).toMatchObject({ id: linkId, draft: false, state: 'merged' });
+    expect(await readIssue()).toMatchObject({
+      columnId: mirrored!.columnId,
+      repositoryIssue: { state: 'open' },
+    });
+    expect(fake.stateChanges).toEqual([]);
+    expect(fake.commentWrites).toEqual([]);
+
+    const share = await s.asOwner.issues({ issueId: mirrored!.id }).share.post({ extended: true });
+    const shared = await api.share.issue({ token: share.data!.token }).get();
+    expect(shared.status).toBe(200);
+    expect(shared.data!.issue).not.toHaveProperty('development');
+    expect(shared.data!.feed).not.toContainEqual(expect.objectContaining({ action: 'git_pr' }));
+
+    const other = await createProject(s.asOwner, { key: 'OPS', name: 'Ops' });
+    const moved = await s.asOwner.issues({ issueId: mirrored!.id }).move.post({
+      projectId: other.data!.id,
+    });
+    expect(moved.status).toBe(200);
+    await deliver(s, 'pull_request', {
+      ...draft,
+      pull_request: { ...draft.pull_request, number: draft.pull_request.number + 1 },
+    });
+    expect(await readLink()).toMatchObject({ id: linkId });
   });
 
   it('subscribes the webhook to issue events only while the sync is on', async () => {

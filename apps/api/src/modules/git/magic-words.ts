@@ -1,3 +1,5 @@
+import { PG_INT_MAX } from '#shared/lib';
+
 // The magic-word grammar for linking pull requests to issues, copying Linear's:
 // a magic word followed by one or more issue identifiers ("Fixes MKT-42",
 // "Closes MKT-1, MKT-2 and MKT-3"). Closing words move the issue to the closed
@@ -92,6 +94,16 @@ export function parseIssueIdentifiers(text: string): IssueRef[] {
     refs.set(refId(ref), ref);
   }
   return [...refs.values()];
+}
+
+export function parseGitHubClosingIssueNumbers(body: string): number[] {
+  const numbers = new Set<number>();
+  const closingLine = /^[ \t]*(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)[ \t]+#([1-9]\d*)[ \t]*$/gim;
+  for (const match of body.matchAll(closingLine)) {
+    const number = Number(match[1]);
+    if (number <= PG_INT_MAX) numbers.add(number);
+  }
+  return [...numbers];
 }
 
 // Parses PR title + description text. An identifier under a skip word never
