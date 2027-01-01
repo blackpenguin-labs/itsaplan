@@ -291,6 +291,29 @@ async function linkedIssue(repository: SyncedRepository, number: number) {
   return link ?? null;
 }
 
+export async function findMirroredGitHubIssueIds(
+  projectId: number,
+  repo: string,
+  numbers: number[],
+): Promise<number[]> {
+  if (numbers.length === 0) return [];
+  const repository = await syncedRepository(projectId, 'github', repo);
+  if (!repository) return [];
+  const rows = await db
+    .select({ id: issue.id })
+    .from(gitIssueLink)
+    .innerJoin(issue, eq(gitIssueLink.issueId, issue.id))
+    .where(
+      and(
+        eq(gitIssueLink.repositoryId, repository.id),
+        inArray(gitIssueLink.number, numbers),
+        eq(issue.projectId, projectId),
+        isNull(issue.archivedAt),
+      ),
+    );
+  return rows.map(({ id }) => id);
+}
+
 // Where an issue goes when the repository closes or reopens it; null keeps it in place.
 async function stateTargetColumnId(
   repository: SyncedRepository,

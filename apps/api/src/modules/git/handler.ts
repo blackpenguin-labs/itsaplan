@@ -2,6 +2,7 @@ import { instanceName } from '@repo/auth';
 import { getIssueBySequence, updateIssue } from '#modules/issues/service';
 import { recordActivity, textSide, type ActivityActor } from '#modules/issues/activity';
 import {
+  parseGitHubClosingIssueNumbers,
   parseIssueIdentifiers,
   parseMagicWords,
   type IssueRef,
@@ -23,7 +24,7 @@ import { columnStateTypes, columnsInBoardOrder, firstColumnId, type GitSettings 
 import { postPullRequestLinkback } from './connections-service';
 import { issueUrl } from '#modules/teams/ref';
 import type { ProjectRow } from '#modules/projects/service';
-import { handleIssueComment, handleIssueEvent } from './issue-sync';
+import { findMirroredGitHubIssueIds, handleIssueComment, handleIssueEvent } from './issue-sync';
 
 // Stores normalized repository events and applies pull request automation:
 // - a pull request merged into the repository's default branch moves the issues
@@ -115,25 +116,30 @@ export async function handleGitEvent(
     [...refs.closes, ...refs.references],
     skippedIds,
   );
-  const promotedIssueIds = await promoteBranchLinksToPullRequest(
-    uniqueIssues.map((issue) => issue.id),
-    origin.key,
-    event,
-  );
+  const issueIds = uniqueIssues.map((item) => item.id);
+  const mirroredIssueIds =
+    origin.key === 'github'
+      ? await findMirroredGitHubIssueIds(
+          project.id,
+          event.repo,
+          parseGitHubClosingIssueNumbers(event.body),
+        )
+      : [];
+  const promotedIssueIds = await promoteBranchLinksToPullRequest(issueIds, origin.key, event);
   const insertedIssueIds = await upsertPullRequestLinks(
-    uniqueIssues.map((item) => item.id),
+    [...new Set([...issueIds, ...mirroredIssueIds.filter((id) => !skippedIds.includes(id))])],
     origin.key,
     event,
   );
-  const newIssueIds = [...new Set([...promotedIssueIds, ...insertedIssueIds])];
-  if (settings.linkbackComments && newIssueIds.length > 0) {
-    const items = uniqueIssues
-      .filter((item) => newIssueIds.includes(item.id))
-      .map((item) => {
-        const identifier = `${projectKey}-${item.sequenceNumber}`;
-        const teamPath = `${project.workspaceSlug}/${project.teamRef}`;
-        return `- [${identifier}](${issueUrl(teamPath, project.key, item.sequenceNumber)})`;
-      });
+  const newIssueIds = new Set([...promotedIssueIds, ...insertedIssueIds]);
+  // GitHub issue references add development links. Only Plan references opt in to linkbacks.
+  const newPlanIssues = uniqueIssues.filter((item) => newIssueIds.has(item.id));
+  if (settings.linkbackComments && newPlanIssues.length > 0) {
+    const items = newPlanIssues.map((item) => {
+      const identifier = `${projectKey}-${item.sequenceNumber}`;
+      const teamPath = `${project.workspaceSlug}/${project.teamRef}`;
+      return `- [${identifier}](${issueUrl(teamPath, project.key, item.sequenceNumber)})`;
+    });
     try {
       await postPullRequestLinkback(
         project.id,
