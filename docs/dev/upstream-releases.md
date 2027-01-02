@@ -55,6 +55,11 @@ function, and the `keep_chat_selection` trigger on `agent_chat_message`. For for
 `0253_chat_catalog`, verify the `agent_chat_catalog` table has the `catalog` and `expires_at`
 columns and that its `agent_id` primary key references `ai_agent(id)` with `ON DELETE CASCADE`.
 
+For fork migration `0256_notification_query_indexes`, verify `issue_watcher_user_idx` and
+`notification_document_idx` exist, and `notification_user_initiative_idx` exists when
+`notification.initiative_id` is present. Its rollback file drops the three indexes and removes its
+build record.
+
 After both cases, match each journal entry's `when` to a `created_at` in its table.
 
 | Journal | Table |

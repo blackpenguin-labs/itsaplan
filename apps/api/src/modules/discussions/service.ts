@@ -112,6 +112,49 @@ function notificationOf(target: { kind: DiscussionKind; id: number }): SQL {
   return eq(notification.initiativeId, target.id);
 }
 
+// Unread comment and mention notifications of the user, with their target. Deleting a
+// comment clears its reference on the notification, and a mention in the text of an
+// issue or a page stays in the Inbox alone: a Docs comment carries document_comment_id,
+// an issue or initiative comment points at a comment in issue_activity. The lateral
+// lookup keeps that check to the unread rows' source activities instead of scanning
+// every comment.
+function unreadNotificationRows(userId: string) {
+  return sql`
+    SELECT
+      ${notification.issueId} AS issue_id,
+      ${notification.documentId} AS document_id,
+      ${notification.initiativeId} AS initiative_id
+    FROM ${notification}
+    LEFT JOIN LATERAL (
+      SELECT 1 AS comment FROM ${issueActivity}
+      WHERE ${issueActivity.id} = ${notification.sourceActivityId}
+        AND ${issueActivity.kind} = 'comment'
+      LIMIT 1
+    ) comment_activity ON true
+    WHERE ${notification.userId} = ${userId}
+      AND ${notification.readAt} IS NULL
+      AND ${notification.type} IN ('commented', 'mentioned')
+      AND (${notification.documentCommentId} IS NOT NULL OR comment_activity.comment IS NOT NULL)
+  `;
+}
+
+// The discussions that have at least one unread notification, one row per (kind, id).
+function unreadDiscussionTargets(userId: string) {
+  return sql`
+    SELECT DISTINCT
+      CASE
+        WHEN n.issue_id IS NOT NULL THEN 'issue'
+        WHEN n.document_id IS NOT NULL THEN 'document'
+        ELSE 'initiative'
+      END AS kind,
+      coalesce(n.issue_id, n.document_id, n.initiative_id) AS id
+    FROM (${unreadNotificationRows(userId)}) n
+    WHERE n.issue_id IS NOT NULL
+      OR n.document_id IS NOT NULL
+      OR n.initiative_id IS NOT NULL
+  `;
+}
+
 // What the person reads in the workspace: the projects of its issues and pages, its team and
 // workspace pages, and its initiatives.
 async function readScope(workspaceId: number, userId: string) {
@@ -270,21 +313,6 @@ function followedDiscussions(
   return sql`${issues} UNION ALL ${pages} UNION ALL ${initiatives}`;
 }
 
-// Whether the row `d` of followedDiscussions has a notification the person has not read.
-function hasUnread(userId: string): SQL {
-  return sql`EXISTS (
-    SELECT 1 FROM ${notification}
-    WHERE ${notification.userId} = ${userId}
-      AND ${notification.readAt} IS NULL
-      AND ${discussionNotification}
-      AND CASE d.kind
-        WHEN 'issue' THEN ${notification.issueId} = d.id
-        WHEN 'document' THEN ${notification.documentId} = d.id
-        ELSE ${notification.initiativeId} = d.id
-      END
-  )`;
-}
-
 // One page of the discussions the person follows in the workspace: those with something unread
 // first, so the first page holds all of them a list shows on top, then the latest comment first.
 export async function listDiscussions(
@@ -300,8 +328,11 @@ export async function listDiscussions(
   const rows = (await db.execute(sql`
     SELECT kind, id, unread, last_at::text AS "lastAt"
     FROM (
-      SELECT kind, id, last_at, (${hasUnread(userId)})::int AS unread
+      SELECT d.kind, d.id, d.last_at,
+        CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS unread
       FROM (${followedDiscussions(scope, userId, term)}) d
+      LEFT JOIN (${unreadDiscussionTargets(userId)}) u
+        ON u.kind = d.kind AND u.id = d.id
     ) l
     ${cursor ? sql`WHERE (unread, last_at, kind, id) < (${cursor.unread}, ${cursor.at}::timestamptz, ${cursor.kind}, ${cursor.id})` : sql``}
     ORDER BY unread DESC, last_at DESC, kind DESC, id DESC
@@ -505,29 +536,32 @@ async function unreadCounts(
   userId: string,
   ids: { issueIds: number[]; documentIds: number[]; initiativeIds: number[] },
 ): Promise<Map<string, number>> {
+  const inIds = (column: SQL, values: number[]) =>
+    sql`${column} IN (${sql.join(
+      values.map((value) => sql`${value}`),
+      sql`, `,
+    )})`;
   const targets = or(
-    ids.issueIds.length ? inArray(notification.issueId, ids.issueIds) : undefined,
-    ids.documentIds.length ? inArray(notification.documentId, ids.documentIds) : undefined,
-    ids.initiativeIds.length ? inArray(notification.initiativeId, ids.initiativeIds) : undefined,
+    ids.issueIds.length ? inIds(sql`n.issue_id`, ids.issueIds) : undefined,
+    ids.documentIds.length ? inIds(sql`n.document_id`, ids.documentIds) : undefined,
+    ids.initiativeIds.length ? inIds(sql`n.initiative_id`, ids.initiativeIds) : undefined,
   );
   if (!targets) return new Map();
-  const rows = await db
-    .select({
-      issueId: notification.issueId,
-      documentId: notification.documentId,
-      initiativeId: notification.initiativeId,
-      count: sql<number>`count(*)::int`,
-    })
-    .from(notification)
-    .where(
-      and(
-        eq(notification.userId, userId),
-        isNull(notification.readAt),
-        discussionNotification,
-        targets,
-      ),
-    )
-    .groupBy(notification.issueId, notification.documentId, notification.initiativeId);
+  const rows = (await db.execute(sql`
+    SELECT
+      n.issue_id AS "issueId",
+      n.document_id AS "documentId",
+      n.initiative_id AS "initiativeId",
+      count(*)::int AS count
+    FROM (${unreadNotificationRows(userId)}) n
+    WHERE ${targets}
+    GROUP BY n.issue_id, n.document_id, n.initiative_id
+  `)) as unknown as {
+    issueId: number | null;
+    documentId: number | null;
+    initiativeId: number | null;
+    count: number;
+  }[];
   const counts = new Map<string, number>();
   for (const row of rows) {
     if (row.issueId != null) counts.set(`issue:${row.issueId}`, row.count);
@@ -545,7 +579,8 @@ export async function countUnreadDiscussions(workspaceId: number, userId: string
   const [row] = (await db.execute(sql`
     SELECT count(*)::int AS unread
     FROM (${followedDiscussions(scope, userId, null)}) d
-    WHERE ${hasUnread(userId)}
+    INNER JOIN (${unreadDiscussionTargets(userId)}) u
+      ON u.kind = d.kind AND u.id = d.id
   `)) as unknown as { unread: number }[];
   return row?.unread ?? 0;
 }
