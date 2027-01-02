@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "SKIP_PRE_MIGRATION_BACKUP=1 bun --env-file=../../.env src/migrate.ts",
     "db:studio": "drizzle-kit studio",
+    "bench:notification-queries": "SKIP_PRE_MIGRATION_BACKUP=1 bun --env-file=../../.env.test scripts/notification-query-benchmark.ts",
     "lint": "eslint .",
     "test": "bun test --env-file=../../.env.test",
     "typecheck": "tsc --noEmit"

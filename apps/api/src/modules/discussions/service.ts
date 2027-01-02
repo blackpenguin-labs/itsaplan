@@ -112,13 +112,13 @@ function notificationOf(target: { kind: DiscussionKind; id: number }): SQL {
   return eq(notification.initiativeId, target.id);
 }
 
-// Unread comment and mention notifications of the user, with their target. Deleting a
-// comment clears its reference on the notification, and a mention in the text of an
-// issue or a page stays in the Inbox alone: a Docs comment carries document_comment_id,
-// an issue or initiative comment points at a comment in issue_activity. The lateral
-// lookup keeps that check to the unread rows' source activities instead of scanning
-// every comment.
-function unreadNotificationRows(userId: string) {
+// Unread comment and mention notifications of the user in one workspace, with their
+// target. Deleting a comment clears its reference on the notification, and a mention in
+// the text of an issue or a page stays in the Inbox alone: a Docs comment carries
+// document_comment_id, an issue or initiative comment points at a comment in
+// issue_activity. The workspace and the lateral lookup keep the candidates to the
+// user's unread rows there instead of every workspace and every comment.
+function unreadNotificationRows(userId: string, workspaceId: number) {
   return sql`
     SELECT
       ${notification.issueId} AS issue_id,
@@ -132,6 +132,7 @@ function unreadNotificationRows(userId: string) {
       LIMIT 1
     ) comment_activity ON true
     WHERE ${notification.userId} = ${userId}
+      AND ${notification.workspaceId} = ${workspaceId}
       AND ${notification.readAt} IS NULL
       AND ${notification.type} IN ('commented', 'mentioned')
       AND (${notification.documentCommentId} IS NOT NULL OR comment_activity.comment IS NOT NULL)
@@ -139,7 +140,7 @@ function unreadNotificationRows(userId: string) {
 }
 
 // The discussions that have at least one unread notification, one row per (kind, id).
-function unreadDiscussionTargets(userId: string) {
+function unreadDiscussionTargets(userId: string, workspaceId: number) {
   return sql`
     SELECT DISTINCT
       CASE
@@ -148,7 +149,7 @@ function unreadDiscussionTargets(userId: string) {
         ELSE 'initiative'
       END AS kind,
       coalesce(n.issue_id, n.document_id, n.initiative_id) AS id
-    FROM (${unreadNotificationRows(userId)}) n
+    FROM (${unreadNotificationRows(userId, workspaceId)}) n
     WHERE n.issue_id IS NOT NULL
       OR n.document_id IS NOT NULL
       OR n.initiative_id IS NOT NULL
@@ -331,7 +332,7 @@ export async function listDiscussions(
       SELECT d.kind, d.id, d.last_at,
         CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS unread
       FROM (${followedDiscussions(scope, userId, term)}) d
-      LEFT JOIN (${unreadDiscussionTargets(userId)}) u
+      LEFT JOIN (${unreadDiscussionTargets(userId, workspaceId)}) u
         ON u.kind = d.kind AND u.id = d.id
     ) l
     ${cursor ? sql`WHERE (unread, last_at, kind, id) < (${cursor.unread}, ${cursor.at}::timestamptz, ${cursor.kind}, ${cursor.id})` : sql``}
@@ -341,7 +342,7 @@ export async function listDiscussions(
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    items: await describeDiscussions(page, userId),
+    items: await describeDiscussions(page, userId, workspaceId),
     nextCursor:
       rows.length > limit && last
         ? JSON.stringify({ unread: last.unread, at: last.lastAt, kind: last.kind, id: last.id })
@@ -360,6 +361,7 @@ function lineOf(body: string | null): string {
 async function describeDiscussions(
   rows: { kind: DiscussionKind; id: number }[],
   userId: string,
+  workspaceId: number,
 ): Promise<DiscussionListItem[]> {
   const issueIds = ofKind(rows, 'issue');
   const documentIds = ofKind(rows, 'document');
@@ -437,7 +439,7 @@ async function describeDiscussions(
           .where(inArray(documentComment.documentId, documentIds))
           .orderBy(documentComment.documentId, desc(documentComment.createdAt))
       : [],
-    unreadCounts(userId, { issueIds, documentIds, initiativeIds }),
+    unreadCounts(userId, workspaceId, { issueIds, documentIds, initiativeIds }),
   ]);
   const message = (found?: {
     authorName: string | null;
@@ -534,6 +536,7 @@ function pagePlaces(documentIds: number[]) {
 
 async function unreadCounts(
   userId: string,
+  workspaceId: number,
   ids: { issueIds: number[]; documentIds: number[]; initiativeIds: number[] },
 ): Promise<Map<string, number>> {
   const inIds = (column: SQL, values: number[]) =>
@@ -553,7 +556,7 @@ async function unreadCounts(
       n.document_id AS "documentId",
       n.initiative_id AS "initiativeId",
       count(*)::int AS count
-    FROM (${unreadNotificationRows(userId)}) n
+    FROM (${unreadNotificationRows(userId, workspaceId)}) n
     WHERE ${targets}
     GROUP BY n.issue_id, n.document_id, n.initiative_id
   `)) as unknown as {
@@ -579,7 +582,7 @@ export async function countUnreadDiscussions(workspaceId: number, userId: string
   const [row] = (await db.execute(sql`
     SELECT count(*)::int AS unread
     FROM (${followedDiscussions(scope, userId, null)}) d
-    INNER JOIN (${unreadDiscussionTargets(userId)}) u
+    INNER JOIN (${unreadDiscussionTargets(userId, workspaceId)}) u
       ON u.kind = d.kind AND u.id = d.id
   `)) as unknown as { unread: number }[];
   return row?.unread ?? 0;

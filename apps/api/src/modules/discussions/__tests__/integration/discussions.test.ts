@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
+import { createWorkspace, db } from '@repo/db';
+import { setOwnedWorkspaceLimit } from '#shared/limits';
+import { forgetWorkspaceLocks } from '#shared/workspace-locks';
 import { authedApi, createProject, ownWorkspaceId, type Api } from '#tests/helpers/app';
 import { signUpTestUser } from '#tests/helpers/auth';
 import { resetDb } from '#tests/helpers/db';
@@ -112,6 +115,57 @@ describe('discussions', () => {
       [`document:${page.id}`]: 1,
       [`initiative:${initiative.id}`]: 1,
     });
+  });
+
+  it('scopes unread discussions and counts to one workspace', async () => {
+    const { owner, member, workspaceId, columnId } = await setup();
+    const first = await createIssue(owner.api, columnId, 'First workspace');
+    await member.api.issues({ issueId: first.id }).comments.post({ body: 'First note' });
+    setOwnedWorkspaceLimit(0);
+    try {
+      const secondWorkspaceId = await createWorkspace(db, 'Second', owner.userId, 'second');
+      forgetWorkspaceLocks();
+      const team = (
+        await owner.api.teams.post({
+          name: 'Second team',
+          slug: 'second-team',
+          workspaceId: secondWorkspaceId,
+        })
+      ).data!;
+      await owner.api.teams({ teamId: team.id }).projects.post({ name: 'Second', key: 'SEC' });
+      const invite = await owner.api
+        .projects({ projectKey: 'SEC' })
+        .invites.post({ email: member.email, role: 'member' });
+      await member.api.invites({ token: invite.data!.token }).accept.post();
+      const secondColumns = (await owner.api.projects({ projectKey: 'SEC' }).get()).data!.columns;
+      const second = (
+        await owner.api
+          .projects({ projectKey: 'SEC' })
+          .issues.post({ columnId: secondColumns[0].id, title: 'Second workspace' })
+      ).data!;
+      await member.api.issues({ issueId: second.id }).comments.post({ body: 'Second note' });
+
+      expect(await unreadOf(owner.api, workspaceId)).toBe(1);
+      expect(await unreadOf(owner.api, secondWorkspaceId)).toBe(1);
+      const firstList = await listOf(owner.api, workspaceId);
+      expect(firstList.items.map((item) => `${item.kind}:${item.id}`)).toEqual([
+        `issue:${first.id}`,
+      ]);
+      expect(firstList.items[0].unread).toBe(1);
+      const secondList = await listOf(owner.api, secondWorkspaceId);
+      expect(secondList.items.map((item) => `${item.kind}:${item.id}`)).toEqual([
+        `issue:${second.id}`,
+      ]);
+      expect(secondList.items[0].unread).toBe(1);
+
+      await discussion(owner.api, 'issue', first.id).read.post();
+      expect(await unreadOf(owner.api, workspaceId)).toBe(0);
+      expect(await unreadOf(owner.api, secondWorkspaceId)).toBe(1);
+      expect((await listOf(owner.api, secondWorkspaceId)).items[0].unread).toBe(1);
+    } finally {
+      setOwnedWorkspaceLimit();
+      forgetWorkspaceLocks();
+    }
   });
 
   it('leaves a reply unread when it arrives after the messages were fetched', async () => {
