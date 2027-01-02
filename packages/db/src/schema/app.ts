@@ -2421,7 +2421,10 @@ export const issueWatcher = pgTable(
     subscribed: boolean('subscribed').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.issueId, t.userId] })],
+  (t) => [
+    primaryKey({ columns: [t.issueId, t.userId] }),
+    index('issue_watcher_user_idx').on(t.userId),
+  ],
 );
 
 // Who follows the comments of a Docs page, as issue_watcher does for an issue: they receive
@@ -3664,10 +3667,17 @@ export const notification = pgTable(
     index('notification_user_unread_idx')
       .on(t.userId, t.id.desc())
       .where(sql`${t.readAt} IS NULL`),
-    // Back the cascades of an issue or comment delete.
+    // Backs finding the workspaces of a user's initiative notifications.
+    index('notification_user_initiative_idx')
+      .on(t.userId, t.workspaceId)
+      .where(sql`${t.initiativeId} IS NOT NULL`),
+    // Back the cascades of an issue, document or comment delete.
     index('notification_issue_idx')
       .on(t.issueId)
       .where(sql`${t.issueId} IS NOT NULL`),
+    index('notification_document_idx')
+      .on(t.documentId)
+      .where(sql`${t.documentId} IS NOT NULL`),
     index('notification_source_activity_idx')
       .on(t.sourceActivityId)
       .where(sql`${t.sourceActivityId} IS NOT NULL`),

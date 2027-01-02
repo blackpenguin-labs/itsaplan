@@ -55,6 +55,23 @@ function, and the `keep_chat_selection` trigger on `agent_chat_message`. For for
 `0253_chat_catalog`, verify the `agent_chat_catalog` table has the `catalog` and `expires_at`
 columns and that its `agent_id` primary key references `ai_agent(id)` with `ON DELETE CASCADE`.
 
+For fork migration `0256_notification_query_indexes`, verify `issue_watcher_user_idx`,
+`notification_document_idx` and `notification_user_initiative_idx` exist. Migration `0256` requires
+`notification.initiative_id` from upstream `0255_discussions`, and the migrator applies the upstream
+journal before the fork journal. A failed `0256` leaves no `0256` row in `drizzle.__build_migrations`.
+
+Migration `0256` builds its indexes with plain `CREATE INDEX`, which holds a `SHARE` lock on
+`issue_watcher` and `notification` until the transaction commits: reads proceed and writes wait.
+Each index needs disk space for its entries, WAL, and temporary sort files when the sort exceeds
+`maintenance_work_mem`. A database owner can pre-create the three indexes before the migration
+runs with `CREATE INDEX CONCURRENTLY`, using the definitions in the migration file. `0256` keeps
+existing indexes and records its journal row.
+
+To roll back `0256`, run `packages/db/drizzle-build/rollback/0256_notification_query_indexes.sql` as
+the table owner. It drops the three indexes and deletes the `1798848000000` row from
+`drizzle.__build_migrations`; `DROP INDEX` holds an `ACCESS EXCLUSIVE` lock on each table for the
+drop. The API runs without these indexes.
+
 After both cases, match each journal entry's `when` to a `created_at` in its table.
 
 | Journal | Table |

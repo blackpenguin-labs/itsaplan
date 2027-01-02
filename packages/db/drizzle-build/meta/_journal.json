@@ -29,6 +29,13 @@
       "when": 1798329600000,
       "tag": "0255_default_agent_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798848000000,
+      "tag": "0256_notification_query_indexes",
+      "breakpoints": true
     }
   ]
 }

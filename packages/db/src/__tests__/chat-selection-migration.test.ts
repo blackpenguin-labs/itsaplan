@@ -18,6 +18,16 @@ const v2Journal = {
   dialect: 'postgresql',
   entries: core.filter((entry) => entry.when <= 1797520206967),
 };
+const buildThrough0255 = buildJournal.entries.filter(
+  (entry) => entry.tag !== '0256_notification_query_indexes',
+);
+
+async function notificationIndex(sql: Sql) {
+  const [row] = await sql<{ relation: string | null }[]>`
+    SELECT to_regclass('public.notification_user_initiative_idx')::text AS relation
+  `;
+  return row?.relation ?? null;
+}
 
 async function shape(sql: Sql) {
   const [row] = await sql<Record<string, unknown>[]>`
@@ -114,6 +124,26 @@ describe('chat selection migration', () => {
         core.map((entry) => String(entry.when)),
       );
       await expectRecorded();
+      const indexes = await sql`
+        SELECT indexname FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND indexname IN (
+            'issue_watcher_user_idx',
+            'notification_document_idx',
+            'notification_user_initiative_idx'
+          )
+        ORDER BY indexname
+      `;
+      expect(indexes.map((row) => row.indexname)).toEqual([
+        'issue_watcher_user_idx',
+        'notification_document_idx',
+        'notification_user_initiative_idx',
+      ]);
+      const buildRows =
+        await sql`select created_at::text from drizzle.__build_migrations order by created_at::bigint`;
+      expect(buildRows.map((row) => row.created_at)).toEqual(
+        buildJournal.entries.map((entry) => String(entry.when)),
+      );
     },
     testTimeoutMs,
   );
@@ -124,8 +154,10 @@ describe('chat selection migration', () => {
       const stagedSrc = join(scratch, 'src');
       const stagedCore = join(scratch, 'drizzle');
       const journalPath = join(stagedCore, 'meta/_journal.json');
+      const stagedBuild = join(scratch, 'build-0255');
       await mkdir(stagedSrc);
       await mkdir(join(stagedCore, 'meta'), { recursive: true });
+      await mkdir(join(stagedBuild, 'meta'), { recursive: true });
       await Promise.all([
         ...['migrate.ts', 'backup.ts', 'migration-journals.ts', 'wait-for-migrations.ts'].map(
           (file) => copyFile(join(source, file), join(stagedSrc, file)),
@@ -133,8 +165,15 @@ describe('chat selection migration', () => {
         ...v2Journal.entries.map(({ tag: coreTag }) =>
           symlink(join(coreFolder, `${coreTag}.sql`), join(stagedCore, `${coreTag}.sql`)),
         ),
+        ...buildThrough0255.map(({ tag: buildTag }) =>
+          symlink(join(buildFolder, `${buildTag}.sql`), join(stagedBuild, `${buildTag}.sql`)),
+        ),
         symlink(buildFolder, join(scratch, 'drizzle-build')),
         Bun.write(journalPath, JSON.stringify(v2Journal)),
+        Bun.write(
+          join(stagedBuild, 'meta/_journal.json'),
+          JSON.stringify({ ...buildJournal, entries: buildThrough0255 }),
+        ),
       ]);
       await migrate(stagedSrc, '');
       expect((await shape(sql)).columns).toBeNull();
@@ -174,14 +213,16 @@ describe('chat selection migration', () => {
       `;
       expect(deleted.count).toBe(1);
 
-      const waiter = runScript(join(stagedSrc, 'wait-for-migrations.ts'));
+      const waiter = runScript(join(stagedSrc, 'wait-for-migrations.ts'), {
+        buildDir: stagedBuild,
+      });
       const output = waiter.stdout.getReader();
       const waiterError = waiter.stderr.text();
       try {
         const { value } = await output.read();
         if (!value) throw new Error(await waiterError);
         expect(new TextDecoder().decode(value)).toContain('Waiting for the database migrations');
-        await migrate(stagedSrc);
+        await migrate(stagedSrc, stagedBuild);
         if ((await waiter.exited) !== 0) throw new Error(await waiterError);
       } finally {
         waiter.kill();
@@ -190,6 +231,12 @@ describe('chat selection migration', () => {
       }
       for (const objects of Object.values(await shape(sql))) expect(objects).toHaveLength(1);
       await expectRecorded();
+      const stagedBuildRows =
+        await sql`select created_at::text from drizzle.__build_migrations order by created_at::bigint`;
+      expect(stagedBuildRows.map((row) => row.created_at)).toEqual(
+        buildThrough0255.map((entry) => String(entry.when)),
+      );
+      expect(await notificationIndex(sql)).toBeNull();
 
       const upgrade = {
         idx: v2Journal.entries.length,
@@ -207,15 +254,50 @@ describe('chat selection migration', () => {
         journalPath,
         JSON.stringify({ ...v2Journal, entries: [...v2Journal.entries, upgrade] }),
       );
-      await migrate(stagedSrc);
+      await migrate(stagedSrc, stagedBuild);
       const [upstream] = await sql`
       select to_regclass('test_upgrade')::text as relation,
         (select max(created_at)::text from drizzle.__drizzle_migrations) as latest
     `;
       expect(upstream).toEqual({ relation: 'test_upgrade', latest: String(upgrade.when) });
       await expectRecorded();
+
+      const buildBeforeFailure =
+        await sql`select created_at::text from drizzle.__build_migrations order by id`;
+      const failed = runScript(join(stagedSrc, 'migrate.ts'));
+      const [failedExit, , failedStderr] = await Promise.all([
+        failed.exited,
+        failed.stdout.text(),
+        failed.stderr.text(),
+      ]);
+      expect(failedExit).not.toBe(0);
+      expect(failedStderr).toContain('initiative_id');
+      expect(
+        await sql`select created_at::text from drizzle.__build_migrations order by id`,
+      ).toEqual(buildBeforeFailure);
+      expect(await notificationIndex(sql)).toBeNull();
+
+      const discussions = core.find((entry) => entry.tag === '0255_discussions')!;
+      await symlink(
+        join(coreFolder, `${discussions.tag}.sql`),
+        join(stagedCore, `${discussions.tag}.sql`),
+      );
+      await Bun.write(
+        journalPath,
+        JSON.stringify({
+          ...v2Journal,
+          entries: [...v2Journal.entries, upgrade, discussions],
+        }),
+      );
+      await migrate(stagedSrc);
+      expect(await notificationIndex(sql)).toBe('notification_user_initiative_idx');
+      const buildRows =
+        await sql`select created_at::text from drizzle.__build_migrations order by created_at::bigint`;
+      expect(buildRows.map((row) => row.created_at)).toEqual(
+        buildJournal.entries.map((entry) => String(entry.when)),
+      );
     },
-    4 * testTimeoutMs,
+    5 * testTimeoutMs,
   );
 
   it(
